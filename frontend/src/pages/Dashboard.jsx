@@ -5,9 +5,9 @@ import Sidebar from '../components/Sidebar';
 import AnalyticsDashboard from '../components/AnalyticsDashboard';
 
 // Granular Modular Tab Components
-import QuestionBankTab from '../components/dashboard/QuestionBankTab';
-import ExamSuiteTab from '../components/dashboard/ExamSuiteTab';
-import RoleTemplatesTab from '../components/dashboard/RoleTemplatesTab';
+import QuestionBankTab from '../components/Dashboard/QuestionBankTab';
+import ExamSuiteTab from '../components/Dashboard/ExamSuiteTab';
+import RoleTemplatesTab from '../components/Dashboard/RoleTemplatesTab';
 
 // NEW SEPARATED COMPONENTS IMPORT
 import AddCodingQuestionModal from '../components/Dashboard/AddCodingQuestionModal';
