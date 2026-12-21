@@ -203,7 +203,10 @@ def deploy_exam_suite():
     except Exception as e:
         db.session.rollback()
         log_error(e)
-        return jsonify({"success": False, "error": "Database writing sequence aborted during deployment initialization."}), 500
+        return jsonify({
+            "success": False, 
+            "error": str(e)
+        }), 500
 
     
 # ====================================================================

@@ -37,41 +37,41 @@ def health_check():
         "status": "healthy", 
         "message": "Flask is running and successfully linked to your database configurations!"
     })
-# @app.route('/api/seed-admin', methods=['GET'])
-# def seed_admin_route():
-#     from models import User, db
-#     from werkzeug.security import generate_password_hash
+@app.route('/api/seed-admin', methods=['GET'])
+def seed_admin_route():
+    from models import User, db
+    from werkzeug.security import generate_password_hash
     
-#     username = "admin"
-#     plaintext_password = "admin123"
+    username = "admin"
+    plaintext_password = "admin123"
     
-#     # Generate the hash using your system's exact Werkzeug version
-#     hashed_password = generate_password_hash(plaintext_password)
+    # Generate the hash using your system's exact Werkzeug version
+    hashed_password = generate_password_hash(plaintext_password)
     
-#     try:
-#         user = User.query.filter_by(username=username).first()
-#         if user:
-#             user.password = hashed_password
-#             user.role = 'admin'
-#             user.email = 'admin@mail.com'
-#             user.full_name = 'System Administrator'
-#             message = "Admin password updated successfully!"
-#         else:
-#             new_admin = User(
-#                 username=username,
-#                 password=hashed_password,
-#                 email='admin@mail.com',
-#                 full_name='System Administrator',
-#                 role='admin'
-#             )
-#             db.session.add(new_admin)
-#             message = "Admin user created successfully!"
+    try:
+        user = User.query.filter_by(username=username).first()
+        if user:
+            user.password = hashed_password
+            user.role = 'admin'
+            user.email = 'admin@mail.com'
+            user.full_name = 'System Administrator'
+            message = "Admin password updated successfully!"
+        else:
+            new_admin = User(
+                username=username,
+                password=hashed_password,
+                email='admin@mail.com',
+                full_name='System Administrator',
+                role='admin'
+            )
+            db.session.add(new_admin)
+            message = "Admin user created successfully!"
             
-#         db.session.commit()
-#         return jsonify({"status": "success", "message": message})
-#     except Exception as e:
-#         db.session.rollback()
-#         return jsonify({"status": "error", "message": str(e)}), 500
+        db.session.commit()
+        return jsonify({"status": "success", "message": message})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"status": "error", "message": str(e)}), 500
     
 if __name__ == '__main__':
     app.run(debug=True, host="0.0.0.0", port=5000)
