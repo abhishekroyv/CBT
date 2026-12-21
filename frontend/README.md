@@ -37,6 +37,13 @@ A comprehensive full-stack web application designed for running automated, compu
 
 ## 🛠️ Technology Stack & Environment Matrix
 
+### API Configuration
+In development, API requests use the same origin and Vite proxies `/api` to
+`http://127.0.0.1:5000`, so the backend port does not need to be exposed to the browser.
+For a different backend host or port, set `VITE_API_BASE_URL` (for example,
+`VITE_API_BASE_URL=https://api.example.com/api`) before starting Vite or building the
+app. Include the `/api` path and omit a trailing slash.
+
 ### Frontend Portal
 * **Framework**: React (using Hooks: `useState`, `useEffect`, `useRef`)
 * **Routing**: React Router DOM (v6+)

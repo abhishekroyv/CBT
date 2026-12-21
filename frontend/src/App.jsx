@@ -45,7 +45,7 @@ function ExamLaunchGate({ currentUser }) {
 }
 
 export default function App() {
-  const [API_BASE_URL] = useState("http://10.17.1.168:5000/api");
+  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
   const [currentUser, setCurrentUser] = useState(() => {
     const savedUser = localStorage.getItem("cbt_session_user");

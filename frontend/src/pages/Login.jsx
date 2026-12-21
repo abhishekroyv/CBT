@@ -12,11 +12,7 @@ export default function Login({ API_BASE_URL, setCurrentUser }) {
   const [launchIdState, setLaunchIdState] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // 🛠️ HARD RESOLUTION FOR NETWORK IP TESTING
-  const resolvedBaseUrl = 
-    !API_BASE_URL || API_BASE_URL.includes('localhost') || API_BASE_URL.includes('127.0.0.1')
-      ? 'http://10.17.1.168:5000' 
-      : API_BASE_URL;
+  const resolvedBaseUrl = API_BASE_URL || '/api';
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);

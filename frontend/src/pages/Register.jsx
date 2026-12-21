@@ -30,7 +30,12 @@ export default function Register({ API_BASE_URL }) {
       alert("Registration successful!");
       navigate('/');
     } catch (err) {
-      setError(err.response?.data?.error || err.response?.data?.message || 'Registration failed.');
+      console.error('[Register Engine Error Path]', err);
+      setError(
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        'Unable to reach the registration server. Check that the backend is running and the API URL is reachable.'
+      );
     }
   };
 
