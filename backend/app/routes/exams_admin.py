@@ -18,197 +18,252 @@ def log_error(exception):
 
 
 exams_admin_bp = Blueprint('exams_admin_bp', __name__)
+# backend/app/routes/exams_admin.py
+# ============================================================
+# BLUEPRINT NORMALIZERS  (accept both key naming shapes)
+# ============================================================
+def _to_int(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _first_present(mapping, keys, default=0):
+    for key in keys:
+        if key in mapping and mapping[key] is not None:
+            return mapping[key]
+    return default
+
+
+def _normalize_topic_blueprints(raw):
+    """Accepts {easy,medium,hard} OR {easy_count,medium_count,hard_count}."""
+    out = []
+    for item in raw or []:
+        if not isinstance(item, dict):
+            continue
+        tid = _first_present(item, ("topic_id", "topicId", "topic", "id"), None)
+        if tid in (None, ""):
+            continue
+        easy = _to_int(_first_present(item, ("easy", "easy_count", "easyCount"), 0))
+        medium = _to_int(_first_present(item, ("medium", "medium_count", "mediumCount"), 0))
+        hard = _to_int(_first_present(item, ("hard", "hard_count", "hardCount"), 0))
+        if easy or medium or hard:
+            out.append({"topic_id": _to_int(tid, 0), "easy": easy, "medium": medium, "hard": hard})
+    return out
+
+
+def _normalize_coding_blueprints(raw):
+    if not isinstance(raw, dict):
+        return {"easy": 0, "medium": 0, "hard": 0}
+    return {
+        "easy": _to_int(_first_present(raw, ("easy", "easy_count", "easyCount"), 0)),
+        "medium": _to_int(_first_present(raw, ("medium", "medium_count", "mediumCount"), 0)),
+        "hard": _to_int(_first_present(raw, ("hard", "hard_count", "hardCount"), 0)),
+    }
 
 
 # ====================================================================
-# 1. DEPLOY LIVE ASSESSMENT RULE ARCHITECTURES (Multi-Candidate Iteration)
+# 1. DEPLOY LIVE ASSESSMENT RULE ARCHITECTURES
 # ====================================================================
 @exams_admin_bp.route("/exams", methods=["POST"])
 def deploy_exam_suite():
     data = request.get_json() or {}
-    title = data.get("title", "").strip()
-    duration_minutes = data.get("duration_minutes", 60)
-    enable_negative_marking = data.get("enable_negative_marking", False)
-    negative_score = data.get("negative_score", 0.00)
+
+    title = str(data.get("title", "")).strip()
     start_window_raw = data.get("start_window")
     end_window_raw = data.get("end_window")
-    topic_blueprints = data.get("topic_blueprints", [])
-    
-    # EXTRACT ISOLATED CODING BLUEPRINT PAYLOAD FROM THE FRONTEND DESIGN MAP
-    coding_blueprints = data.get("coding_blueprints", {"easy": 0, "medium": 0, "hard": 0})
-    
-    # CAPTURE LIST ARRAY MATRIX OF CANDIDATES
-    candidate_ids = data.get("candidate_ids", []) 
+    candidate_ids = data.get("candidate_ids") or []
+
+    topic_blueprints = _normalize_topic_blueprints(
+        data.get("topic_blueprints") or data.get("blueprints") or []
+    )
+    coding_blueprints = _normalize_coding_blueprints(
+        data.get("coding_blueprints") or data.get("coding") or {}
+    )
 
     if not title or not start_window_raw or not end_window_raw:
-        return jsonify({"success": False, "error": "Missing mandatory variables: title, start_window, or end_window."}), 400
+        return jsonify({
+            "success": False,
+            "error": "Missing mandatory variables: title, start_window, or end_window."
+        }), 400
+
+    duration_minutes = _to_int(data.get("duration_minutes", 60), 60) or 60
+    enable_negative_marking = bool(data.get("enable_negative_marking", False))
+    try:
+        negative_score = float(data.get("negative_score", 0.00) or 0.00)
+    except (TypeError, ValueError):
+        return jsonify({
+            "success": False,
+            "error": "Negative marking score value must resolve to a valid numeric decimal."
+        }), 400
 
     try:
-        start_dt = datetime.fromisoformat(start_window_raw.replace("Z", ""))
-        end_dt = datetime.fromisoformat(end_window_raw.replace("Z", ""))
+        start_dt = datetime.fromisoformat(str(start_window_raw).replace("Z", ""))
+        end_dt = datetime.fromisoformat(str(end_window_raw).replace("Z", ""))
         if end_dt <= start_dt:
-            return jsonify({"success": False, "error": "Invalid Calendar Windows: End portal window must be after start window."}), 400
+            return jsonify({
+                "success": False,
+                "error": "Invalid Calendar Windows: End portal window must be after start window."
+            }), 400
     except ValueError:
         return jsonify({"success": False, "error": "Malformed ISO-8601 data syntax structure."}), 400
 
-    try:
-        neg_score_val = float(negative_score)
-    except (ValueError, TypeError):
-        return jsonify({"success": False, "error": "Negative marking score value must resolve to a valid numeric decimal."}), 400
+    # ------------------------------------------------------------
+    # PHASE 1: COMPILE + VALIDATE THE QUESTION SET (no writes yet)
+    # ------------------------------------------------------------
+    selected_question_ids = []
+    deficits = []
 
     try:
-        if topic_blueprints:
-            for bp in topic_blueprints:
-                tid = bp.get("topic_id")
-                if not tid:
-                    return jsonify({"success": False, "error": "Blueprint compilation contains an unassigned topic_id index reference."}), 400
-                topic_exists = db.session.execute(text("SELECT topic_id FROM topics WHERE topic_id = :tid LIMIT 1"), {"tid": int(tid)}).fetchone()
-                if not topic_exists:
-                    return jsonify({"success": False, "error": f"Foreign Key Constraint Breach: Topic reference ID '{tid}' does not exist."}), 400
+        for bp in topic_blueprints:
+            topic_row = db.session.execute(
+                text("SELECT topic_id, topic_name FROM topics WHERE topic_id = :tid LIMIT 1"),
+                {"tid": bp["topic_id"]},
+            ).mappings().fetchone()
 
-        # Create master exam specification template
-        insert_exam_query = """
-            INSERT INTO exams (title, duration_minutes, enable_negative_marking, negative_score)
-            VALUES (:title, :duration, :enable_neg, :neg_score)
-        """
+            if not topic_row:
+                return jsonify({
+                    "success": False,
+                    "error": f"Foreign Key Constraint Breach: Topic reference ID '{bp['topic_id']}' does not exist."
+                }), 400
+
+            for difficulty, key in (("Easy", "easy"), ("Medium", "medium"), ("Hard", "hard")):
+                need = bp[key]
+                if need <= 0:
+                    continue
+                q_rows = db.session.execute(text("""
+                    SELECT question_id FROM questions
+                    WHERE topic_name = :tn
+                      AND difficulty_level = :diff
+                      AND question_type <> 'CODING'
+                    ORDER BY RAND() LIMIT :cnt
+                """), {"tn": topic_row["topic_name"], "diff": difficulty, "cnt": need}).fetchall()
+
+                if len(q_rows) < need:
+                    deficits.append(
+                        f"{topic_row['topic_name']} / {difficulty}: requested {need}, available {len(q_rows)}"
+                    )
+                selected_question_ids.extend(r[0] for r in q_rows)
+
+        for difficulty, key in (("Easy", "easy"), ("Medium", "medium"), ("Hard", "hard")):
+            need = coding_blueprints[key]
+            if need <= 0:
+                continue
+            q_rows = db.session.execute(text("""
+                SELECT question_id FROM questions
+                WHERE question_type = 'CODING' AND difficulty_level = :diff
+                ORDER BY RAND() LIMIT :cnt
+            """), {"diff": difficulty, "cnt": need}).fetchall()
+
+            if len(q_rows) < need:
+                deficits.append(
+                    f"CODING / {difficulty}: requested {need}, available {len(q_rows)}"
+                )
+            selected_question_ids.extend(r[0] for r in q_rows)
+
+        selected_question_ids = list(dict.fromkeys(selected_question_ids))
+
+        if deficits:
+            db.session.rollback()
+            return jsonify({
+                "success": False,
+                "error": "blueprint_deficit",
+                "message": "Not enough questions in the bank for this blueprint: " + "; ".join(deficits),
+                "details": deficits,
+            }), 200
+
+        if not selected_question_ids:
+            db.session.rollback()
+            return jsonify({
+                "success": False,
+                "error": "empty_blueprint",
+                "message": (
+                    "Blueprint compiled to 0 questions. Send at least one topic_blueprint row "
+                    "(easy_count/medium_count/hard_count) or a coding_blueprints count, "
+                    "and make sure matching questions exist in the bank."
+                ),
+            }), 400
+
+        # ------------------------------------------------------------
+        # PHASE 2: PERSIST EVERYTHING (guaranteed non-empty)
+        # ------------------------------------------------------------
         db.session.execute(
-            text(insert_exam_query),
+            text("""
+                INSERT INTO exams (title, duration_minutes, enable_negative_marking, negative_score)
+                VALUES (:title, :duration, :enable_neg, :neg_score)
+            """),
             {
                 "title": title,
-                "duration": int(duration_minutes),
+                "duration": duration_minutes,
                 "enable_neg": 1 if enable_negative_marking else 0,
-                "neg_score": neg_score_val if enable_negative_marking else 0.00
-            }
+                "neg_score": negative_score if enable_negative_marking else 0.00,
+            },
         )
         db.session.flush()
         exam_id = db.session.execute(text("SELECT LAST_INSERT_ID()")).scalar()
 
-        insert_schedule_query = """
-            INSERT INTO exam_schedules (exam_id, start_window, end_window)
-            VALUES (:exam_id, :start, :end)
-        """
-        
-        if isinstance(candidate_ids, list) and len(candidate_ids) > 0:
-            for cid in candidate_ids:
-                db.session.execute(
-                    text(insert_schedule_query),
-                    {
-                        "exam_id": exam_id,
-                        "start": start_dt,
-                        "end": end_dt
-                    }
-                )
-                
-                # Also deploy standard target audience exam assignment maps per candidate
-                db.session.execute(
-                    text("INSERT INTO exam_assignments (exam_id, user_id) VALUES (:exam_id, :user_id)"),
-                    {"exam_id": exam_id, "user_id": int(cid)}
-                )
-        else:
-            # Fallback public schedule block allocation
+        schedule_targets = [int(c) for c in candidate_ids] if isinstance(candidate_ids, list) else []
+        if not schedule_targets:
             db.session.execute(
-                text(insert_schedule_query),
+                text("INSERT INTO exam_schedules (exam_id, start_window, end_window) VALUES (:eid, :s, :e)"),
+                {"eid": exam_id, "s": start_dt, "e": end_dt},
+            )
+        else:
+            for cid in schedule_targets:
+                db.session.execute(
+                    text("INSERT INTO exam_schedules (exam_id, start_window, end_window) VALUES (:eid, :s, :e)"),
+                    {"eid": exam_id, "s": start_dt, "e": end_dt},
+                )
+                db.session.execute(
+                    text("INSERT IGNORE INTO exam_assignments (exam_id, user_id) VALUES (:eid, :uid)"),
+                    {"eid": exam_id, "uid": cid},
+                )
+
+        for bp in topic_blueprints:
+            db.session.execute(
+                text("""
+                    INSERT INTO exam_questions_blueprint
+                        (exam_id, topic_id, easy_count, medium_count, hard_count)
+                    VALUES (:eid, :tid, :easy, :medium, :hard)
+                    ON DUPLICATE KEY UPDATE
+                        easy_count = VALUES(easy_count),
+                        medium_count = VALUES(medium_count),
+                        hard_count = VALUES(hard_count)
+                """),
                 {
-                    "exam_id": exam_id,
-                    "start": start_dt,
-                    "end": end_dt
-                }
+                    "eid": exam_id,
+                    "tid": bp["topic_id"],
+                    "easy": bp["easy"],
+                    "medium": bp["medium"],
+                    "hard": bp["hard"],
+                },
             )
 
-        # Buffer trace tracking to bind aggregated compiled questions into execution loops
-        selected_question_ids = []
-
-        if topic_blueprints:
-            insert_blueprint_query = """
-                INSERT INTO exam_questions_blueprint (exam_id, topic_id, easy_count, medium_count, hard_count)
-                VALUES (:exam_id, :topic_id, :easy, :medium, :hard)
-            """
-            for bp in topic_blueprints:
-                try: easy_c = int(bp.get("easy") or 0)
-                except (ValueError, TypeError): easy_c = 0
-                try: med_c = int(bp.get("medium") or 0)
-                except (ValueError, TypeError): med_c = 0
-                try: hard_c = int(bp.get("hard") or 0)
-                except (ValueError, TypeError): hard_c = 0
-                
-                if easy_c > 0 or med_c > 0 or hard_c > 0:
-                    tid = int(bp.get("topic_id"))
-                    db.session.execute(
-                        text(insert_blueprint_query),
-                        {
-                            "exam_id": exam_id,
-                            "topic_id": tid,
-                            "easy": easy_c,
-                            "medium": med_c,
-                            "hard": hard_c
-                        }
-                    )
-                    
-                    # Compile matching question blocks for current standard topic context
-                    topic_name = db.session.execute(text("SELECT topic_name FROM topics WHERE topic_id = :tid"), {"tid": tid}).scalar()
-                    for diff, count in [("Easy", easy_c), ("Medium", med_c), ("Hard", hard_c)]:
-                        req_count = int(count or 0)
-                        if req_count > 0:
-                            q_rows = db.session.execute(
-                                text("""
-                                    SELECT question_id FROM questions 
-                                    WHERE topic_name = :tn AND difficulty_level = :diff AND question_type != 'CODING'
-                                    ORDER BY RAND() LIMIT :cnt
-                                """),
-                                {"tn": topic_name, "diff": diff, "cnt": req_count}
-                            ).fetchall()
-                            
-                            if len(q_rows) < req_count:
-                                return jsonify({"success": False, "error": "blueprint_deficit"}), 200
-                            selected_question_ids.extend([r[0] for r in q_rows])
-
-        # PROCESS GLOBAL TOPICLESS CODING COMPILATION ROW REQUESTS
-        for diff, count in [("Easy", coding_blueprints.get("easy", 0)), 
-                            ("Medium", coding_blueprints.get("medium", 0)), 
-                            ("Hard", coding_blueprints.get("hard", 0))]:
-            req_count = int(count or 0)
-            if req_count > 0:
-                coding_rows = db.session.execute(
-                    text("""
-                        SELECT question_id FROM questions 
-                        WHERE question_type = 'CODING' AND difficulty_level = :diff
-                        ORDER BY RAND() LIMIT :cnt
-                    """),
-                    {"diff": diff, "cnt": req_count}
-                ).fetchall()
-                
-                if len(coding_rows) < req_count:
-                    return jsonify({"success": False, "error": "blueprint_deficit"}), 200
-                selected_question_ids.extend([r[0] for r in coding_rows])
-
-        # Save all compiled random question associations directly into actual table: exam_questions
         for qid in selected_question_ids:
             db.session.execute(
-                text("INSERT INTO exam_questions (exam_id, question_id) VALUES (:eid, :qid)"),
-                {"eid": exam_id, "qid": qid}
+                text("INSERT IGNORE INTO exam_questions (exam_id, question_id) VALUES (:eid, :qid)"),
+                {"eid": exam_id, "qid": qid},
             )
 
         db.session.commit()
-        shareable_url = f"/exam/launch?id={exam_id}"
 
         return jsonify({
             "success": True,
-            "message": f"Exam successfully deployed for {len(candidate_ids) if candidate_ids else 'all'} candidates.",
+            "message": f"Exam successfully deployed for {len(schedule_targets) if schedule_targets else 'all'} candidates.",
             "data": {
                 "exam_id": exam_id,
-                "shareable_url": shareable_url
-            }
+                "question_count": len(selected_question_ids),
+                "shareable_url": f"/exam/launch?id={exam_id}",
+            },
         }), 201
 
     except Exception as e:
         db.session.rollback()
         log_error(e)
-        return jsonify({
-            "success": False, 
-            "error": str(e)
-        }), 500
+        return jsonify({"success": False, "error": str(e)}), 500
 
-    
+
 # ====================================================================
 # 2. FETCH RECENT LIVE CAMPUS SLOTS / SCHEDULES
 # ====================================================================

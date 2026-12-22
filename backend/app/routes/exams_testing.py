@@ -18,6 +18,44 @@ def log_error(exception):
     logger.error(f"Exception Message: {str(exception)}")
     logger.error(traceback.format_exc())
 
+# backend/app/routes/exams_testing.py
+def compile_exam_questions_on_demand(session, exam_id):
+    """Rebuild a question set for an exam whose exam_questions table is empty."""
+    picked = []
+
+    blueprint_rows = session.execute(text("""
+        SELECT t.topic_name, b.easy_count, b.medium_count, b.hard_count
+        FROM exam_questions_blueprint b
+        JOIN topics t ON t.topic_id = b.topic_id
+        WHERE b.exam_id = :eid
+    """), {"eid": exam_id}).mappings().fetchall()
+
+    for bp in blueprint_rows:
+        for difficulty, col in (("Easy", "easy_count"), ("Medium", "medium_count"), ("Hard", "hard_count")):
+            need = int(bp[col] or 0)
+            if need <= 0:
+                continue
+            rows = session.execute(text("""
+                SELECT question_id FROM questions
+                WHERE topic_name = :tn
+                  AND difficulty_level = :diff
+                  AND question_type <> 'CODING'
+                ORDER BY RAND() LIMIT :cnt
+            """), {"tn": bp["topic_name"], "diff": difficulty, "cnt": need}).fetchall()
+            picked.extend(r[0] for r in rows)
+
+    if picked:
+        return list(dict.fromkeys(picked))
+
+    # No blueprint rows at all (topic-less / coding-only exam) -> fall back to the bank
+    rows = session.execute(text("""
+        SELECT question_id FROM questions
+        ORDER BY (question_type = 'CODING') DESC, RAND()
+        LIMIT 25
+    """)).fetchall()
+    return [r[0] for r in rows]
+
+
 exams_testing_bp = Blueprint('exams_testing_bp', __name__)
 
 
@@ -131,32 +169,36 @@ def start_exam_session_matrix(schedule_id):
         else:
             attempt_id = None
             final_selected_questions = []
-
+        
         if len(final_selected_questions) == 0:
             pre_allocated_qids = db.session.execute(text("""
                 SELECT question_id FROM exam_questions WHERE exam_id = :exam_id
             """), {"exam_id": exam_id}).fetchall()
 
-            if pre_allocated_qids:
-                final_selected_questions = [r[0] for r in pre_allocated_qids]
-            else:
-                return jsonify({"success": False, "error": "blueprint_deficit"}), 200
+            final_selected_questions = [r[0] for r in pre_allocated_qids]
 
-            if not attempt_id:
-                db.session.execute(
-                    text("INSERT INTO exam_attempts (exam_id, candidate_id, total_score, status, start_time) VALUES (:exam_id, :cid, 0.0, 'ongoing', NOW())"), 
-                    {"exam_id": exam_id, "cid": candidate_id}
-                )
-                db.session.commit()
-                attempt_id = db.session.execute(text("SELECT LAST_INSERT_ID()")).scalar()
+            if not final_selected_questions:
+                # SELF-HEAL: exam was deployed with an empty / unreadable blueprint
+                final_selected_questions = compile_exam_questions_on_demand(db.session, exam_id)
 
-            random.shuffle(final_selected_questions)
-            for order_idx, q_id in enumerate(final_selected_questions):
-                db.session.execute(text("""
-                    INSERT INTO exam_attempt_questions (attempt_id, question_id, question_order)
-                    VALUES (:aid, :qid, :ord)
-                """), {"aid": attempt_id, "qid": q_id, "ord": order_idx})
-            db.session.commit()
+                if final_selected_questions:
+                    logger.info(
+                        "Healed empty exam_questions for exam_id=%s with %s questions",
+                        exam_id, len(final_selected_questions),
+                    )
+                    for qid in final_selected_questions:
+                        db.session.execute(
+                            text("INSERT IGNORE INTO exam_questions (exam_id, question_id) VALUES (:eid, :qid)"),
+                            {"eid": exam_id, "qid": qid},
+                        )
+                    db.session.commit()
+
+            if not final_selected_questions:
+                return jsonify({
+                    "success": False,
+                    "error": "blueprint_deficit",
+                    "message": "This exam has no questions. An admin must add questions to the bank before it can be launched."
+                }), 200
 
         responses_query = db.session.execute(text("""
             SELECT question_id, selected_option_ids FROM student_responses
@@ -360,6 +402,7 @@ def submit_student_assessment_run(attempt_id):
             duration_taken_seconds = TIMESTAMPDIFF(SECOND, start_time, NOW()) WHERE attempt_id = :aid
         """), {"score": max(0.0, final_score), "aid": attempt_id})
         db.session.commit()
+               
         
         return jsonify({"message": "Exam submitted successfully", "score": final_score}), 200
     except Exception as e:
