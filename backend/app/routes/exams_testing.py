@@ -159,6 +159,8 @@ def start_exam_session_matrix(schedule_id):
             AND LOWER(TRIM(status)) = 'ongoing' LIMIT 1
         """), {"exam_id": exam_id, "cid": candidate_id}).fetchone()
 
+        # First, determine the final selected questions
+        final_selected_questions = []
         if existing_attempt:
             attempt_id = existing_attempt[0]
             persisted_qids = db.session.execute(text("""
@@ -166,10 +168,7 @@ def start_exam_session_matrix(schedule_id):
                 WHERE attempt_id = :aid ORDER BY question_order ASC
             """), {"aid": attempt_id}).fetchall()
             final_selected_questions = [r[0] for r in persisted_qids]
-        else:
-            attempt_id = None
-            final_selected_questions = []
-        
+
         if len(final_selected_questions) == 0:
             pre_allocated_qids = db.session.execute(text("""
                 SELECT question_id FROM exam_questions WHERE exam_id = :exam_id
@@ -199,6 +198,25 @@ def start_exam_session_matrix(schedule_id):
                     "error": "blueprint_deficit",
                     "message": "This exam has no questions. An admin must add questions to the bank before it can be launched."
                 }), 200
+
+        # Now create or get the attempt
+        if existing_attempt:
+            attempt_id = existing_attempt[0]
+        else:
+            # Create a new exam attempt
+            attempt_result = db.session.execute(text("""
+                INSERT INTO exam_attempts (exam_id, candidate_id, start_time, status)
+                VALUES (:exam_id, :cid, NOW(), 'ongoing')
+            """), {"exam_id": exam_id, "cid": candidate_id})
+            attempt_id = attempt_result.lastrowid
+            
+            # Populate exam_attempt_questions with the selected questions
+            for idx, qid in enumerate(final_selected_questions):
+                db.session.execute(text("""
+                    INSERT INTO exam_attempt_questions (attempt_id, question_id, question_order)
+                    VALUES (:aid, :qid, :qorder)
+                """), {"aid": attempt_id, "qid": qid, "qorder": idx})
+            db.session.commit()
 
         responses_query = db.session.execute(text("""
             SELECT question_id, selected_option_ids FROM student_responses

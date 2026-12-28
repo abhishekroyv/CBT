@@ -129,6 +129,18 @@ class ExamQuestionsBlueprint(db.Model):
     __table_args__ = (db.UniqueConstraint('exam_id', 'topic_id', name='uniq_exam_topic_bp'),)
 
 
+class ExamQuestions(db.Model):
+    """Junction table linking exams to their pre-allocated question sets."""
+    __tablename__ = 'exam_questions'
+    
+    exam_id = db.Column(db.Integer, db.ForeignKey('exams.exam_id', ondelete='CASCADE', onupdate='CASCADE'), primary_key=True, nullable=False)
+    question_id = db.Column(db.Integer, db.ForeignKey('questions.question_id', ondelete='CASCADE', onupdate='CASCADE'), primary_key=True, nullable=False)
+
+    # Relationships for easy navigation
+    exam = db.relationship('Exam', backref=db.backref('exam_questions', cascade='all, delete-orphan', lazy=True))
+    question = db.relationship('Question', backref=db.backref('exam_links', cascade='all, delete-orphan', lazy=True))
+
+
 # ========================================================
 # 6. QUESTION REPOSITORIES & OPTION CORRELATIONS
 # ========================================================

@@ -237,6 +237,17 @@ CREATE TABLE IF NOT EXISTS student_coding_submissions (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ====================================================================
+-- 12b. EXAM-QUESTION JUNCTION TABLE (PRE-ALLOCATED QUESTION SETS)
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS exam_questions (
+    exam_id      INT NOT NULL,
+    question_id  INT NOT NULL,
+    PRIMARY KEY (exam_id, question_id),
+    CONSTRAINT fk_eq_exam FOREIGN KEY (exam_id) REFERENCES exams (exam_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_eq_question FOREIGN KEY (question_id) REFERENCES questions (question_id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ====================================================================
 -- 13. SYSTEM PERFORMANCE INDICES (SPEED TRANSACTIONS TUNING)
 -- ====================================================================
 CREATE INDEX idx_asgn_lookup_combo ON exam_assignments (user_id, exam_id);

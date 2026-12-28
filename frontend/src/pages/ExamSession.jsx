@@ -241,10 +241,18 @@ export default function ExamSession({
 
   const executeFinalSubmission = async (isTimeout = false) => {
     if (isSubmitting) return;
+    
+    const currentAttempt = attemptId || localStorage.getItem(attemptStorageKey);
+    if (!currentAttempt) {
+      console.error("No attempt_id found - exam session may not have started properly");
+      setErrorMessage("Exam session expired. Please restart the exam.");
+      setLoading(false);
+      return;
+    }
+    
     setIsSubmitting(true);
     try {
       const baseRoot = API_BASE_URL.replace(/\/api$/, '').replace(/\/$/, '');
-      const currentAttempt = attemptId || localStorage.getItem(attemptStorageKey);
       const res = await axios.post(`${baseRoot}/api/exams/${currentAttempt}/submit`, { timeout: isTimeout });
       
       localStorage.setItem(`${attemptStorageKey}_submitted`, 'true');
@@ -253,6 +261,7 @@ export default function ExamSession({
       setScoreSheet({ score: res.data?.score ?? 0.0 });
     } catch (err) { 
       console.error("Finalization submission failure: ", err);
+      setErrorMessage(err.response?.data?.error || "Failed to submit exam. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
