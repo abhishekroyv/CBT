@@ -9,6 +9,9 @@ from routes.job_roles import job_roles_bp
 from routes.exams_admin import exams_admin_bp
 from routes.exams_testing import exams_testing_bp
 from routes.questions_coding import questions_coding_bp
+from routes.questions import questions_bp  # adjust module name if it lives in another file
+
+
 
 
 app = Flask(__name__)

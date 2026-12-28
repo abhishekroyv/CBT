@@ -1,236 +1,397 @@
-import logging
-import traceback
-from flask import Blueprint, request, jsonify
+from io import BytesIO
+from flask import Blueprint, jsonify, request
+from openpyxl import load_workbook
 from sqlalchemy import text
 from models import db
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] in %(module)s: %(message)s",
-)
-logger = logging.getLogger("questions_dev_logger")
+questions_bp = Blueprint("questions", __name__)
 
-def log_error(exception):
-    logger.error("QUESTIONS ENGINE TRANSACTION CRASH ENCOUNTERED")
-    logger.error(f"Exception Message: {str(exception)}")
-    logger.error("▼ --- FULL DEBUG TRACEBACK STACK BELOW --- ▼")
-    logger.error(traceback.format_exc())
-    logger.error("▲ --- END OF TRACEBACK STACK --- ▲")
+REQUIRED_COLUMNS = {
+    "question_text",
+    "question_type",
+    "difficulty",
+    "points",
+    "explanation",
+    "topic_name",
+    "option_text",
+    "is_correct",
+}
 
-questions_bp = Blueprint('questions_bp', __name__)
+QUESTION_TYPE_MAP = {
+    "MCQ": "MCQ",
+    "MULTIPLE CHOICE": "MCQ",
+    "SINGLE CHOICE": "MCQ",
+    "MSQ": "MSQ",
+    "MULTI SELECT": "MSQ",
+    "MULTIPLE SELECT": "MSQ",
+    "FITB": "FITB",
+    "FILL IN THE BLANK": "FITB",
+    "FILL IN THE BLANKS": "FITB",
+    "CODING": "CODING",
+    "CODING QUESTION": "CODING",
+    "CODE": "CODING",
+}
 
-# ====================================================================
-# 1. FETCH ALL QUESTIONS (WITH WORKING STRUCTURAL SCHEMA LOOKUPS)
-# ====================================================================
-@questions_bp.route("/questions", methods=["GET"])
-def get_all_questions():
-    # FIXED: Read from topic_name string parameter instead of category_id to align with SQL schema
-    topic_name = request.args.get("topic_name", "").strip()
-    difficulty = request.args.get("difficulty", "").strip()
-    
-    try:
-        query_conditions = []
-        params = {}
-
-        if topic_name:
-            query_conditions.append("topic_name = :topic_name")
-            params["topic_name"] = topic_name
-        if difficulty:
-            query_conditions.append("difficulty_level = :difficulty")
-            params["difficulty"] = difficulty
-
-        where_clause = f"WHERE { ' AND '.join(query_conditions) }" if query_conditions else ""
-        
-        # FIXED: Selected topic_name instead of category_id to mirror the live DB schema
-        main_query = f"""
-            SELECT question_id, topic_name, question_text, question_type, 
-                   difficulty_level, explanation, points
-            FROM questions
-            {where_clause}
-            ORDER BY question_id DESC
-        """
-        
-        res = db.session.execute(text(main_query), params)
-        
-        rows_list = []
-        try:
-            mappings = res.mappings().fetchall()
-            for m in mappings:
-                rows_list.append(dict(m))
-        except Exception:
-            keys = res.keys()
-            for row in res.fetchall():
-                rows_list.append(dict(zip(keys, row)))
-        
-        compiled_questions = []
-        for q_dict in rows_list:
-            qid = q_dict["question_id"]
-            
-            # Map database parameter field names for frontend compatibility hooks
-            q_dict["category_id"] = q_dict["topic_name"]
-            
-            options_query = """
-                SELECT option_id, option_text, is_correct, option_score 
-                FROM question_options 
-                WHERE question_id = :qid
-            """
-            opts_res = db.session.execute(text(options_query), {"qid": qid})
-            
-            opts_rows = []
-            try:
-                opts_mappings = opts_res.mappings().fetchall()
-                for om in opts_mappings:
-                    opts_rows.append(dict(om))
-            except Exception:
-                opts_keys = opts_res.keys()
-                for o_row in opts_res.fetchall():
-                    opts_rows.append(dict(zip(opts_keys, o_row)))
-            
-            q_dict["options"] = [
-                {
-                    "option_id": opt["option_id"],
-                    "option_text": opt["option_text"],
-                    "is_correct": bool(opt["is_correct"]),
-                    "option_score": float(opt["option_score"] or 0.0),
-                    "option_type": "STR"
-                }
-                for opt in opts_rows
-            ]
-            
-            q_dict["points"] = int(float(q_dict["points"] or 1.0))
-            q_dict["fitb_answer"] = q_dict["options"][0]["option_text"] if q_dict["question_type"] == "FITB" and q_dict["options"] else ""
-            
-            compiled_questions.append(q_dict)
-
-        return jsonify({
-            "success": True,
-            "message": "Questions loaded successfully.",
-            "data": compiled_questions
-        }), 200
-
-    except Exception as e:
-        log_error(e)
-        return jsonify({"success": False, "error": "Failed to pull questions from database"}), 500
+DIFFICULTY_MAP = {
+    "EASY": "Easy",
+    "MEDIUM": "Medium",
+    "HARD": "Hard",
+}
 
 
-# ====================================================================
-# 2. CREATE A NEW QUESTION (Fully Aligned to Live MySQL Metadata)
-# ====================================================================
-@questions_bp.route("/questions", methods=["POST"])
-def create_question():
-    data = request.get_json() or {}
-    # Map down incoming topic selector values into topic_name strings
-    topic_name = data.get("topic_name") or data.get("category_id")
-    question_text = data.get("question_text", "").strip()
-    question_type = data.get("question_type", "MCQ").strip().upper()
-    difficulty_level = data.get("difficulty_level", "Easy").strip()
-    explanation = data.get("explanation", "").strip()
-    points = data.get("points", 1)
-    options_data = data.get("options", [])
-    fitb_answer = data.get("fitb_answer", "").strip()
+def parse_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value == 1
+    return str(value or "").strip().lower() in {"true", "1", "yes", "y"}
 
-    if not topic_name or not question_text:
-        return jsonify({"success": False, "error": "Missing mandatory Topic name or Question text."}), 400
 
-    try:
-        # Ensure topic_name is a clean string
-        topic_str = str(topic_name).strip()
+def get_cell(row, idx):
+    return row[idx] if idx < len(row) else None
 
-        # FIX: Check if the topic exists in the 'topics' table first
-        check_topic_query = "SELECT topic_name FROM topics WHERE topic_name = :topic LIMIT 1"
-        existing_topic = db.session.execute(text(check_topic_query), {"topic": topic_str}).fetchone()
 
-        # If it doesn't exist, seamlessly insert it first to avoid FK Constraint Failure
-        if not existing_topic:
-            insert_topic_query = "INSERT INTO topics (topic_name) VALUES (:topic)"
-            db.session.execute(text(insert_topic_query), {"topic": topic_str})
-            db.session.flush() # Sync with database memory state
-
-        # Aligned target columns precisely to table specifications
-        insert_question_query = """
-            INSERT INTO questions (topic_name, question_text, question_type, difficulty_level, explanation, points)
-            VALUES (:topic, :text, :q_type, :diff, :exp, :pts)
-        """
-        db.session.execute(
-            text(insert_question_query),
-            {
-                "topic": topic_str,
-                "text": question_text,
-                "q_type": question_type,
-                "diff": difficulty_level,
-                "exp": explanation,
-                "pts": int(points)
-            }
+def normalize_question_type(raw_value):
+    cleaned = " ".join(str(raw_value or "MCQ").strip().upper().split())
+    if cleaned not in QUESTION_TYPE_MAP:
+        raise ValueError(
+            f"Unsupported question_type '{raw_value}'. Allowed: MCQ, MSQ, FITB, CODING"
         )
-        db.session.flush()
-        
-        new_id_res = db.session.execute(text("SELECT LAST_INSERT_ID()")).fetchone()
-        new_id = new_id_res[0] if new_id_res else None
+    return QUESTION_TYPE_MAP[cleaned]
 
-        if question_type == 'FITB':
-            insert_option_query = """
-                INSERT INTO question_options (question_id, option_text, is_correct, option_score)
-                VALUES (:qid, :opt_text, 1, 0.00)
-            """
-            db.session.execute(
-                text(insert_option_query),
-                {
-                    "qid": new_id,
-                    "opt_text": fitb_answer
-                }
-            )
-        elif question_type in ['MCQ', 'MSQ'] and options_data:
-            insert_option_query = """
-                INSERT INTO question_options (question_id, option_text, is_correct, option_score)
-                VALUES (:qid, :opt_text, :is_corr, :opt_score)
-            """
-            for opt in options_data:
-                db.session.execute(
-                    text(insert_option_query),
-                    {
-                        "qid": new_id,
-                        "opt_text": opt.get("option_text", "").strip(),
-                        "is_corr": 1 if bool(opt.get("is_correct", False)) else 0,
-                        "opt_score": float(opt.get("option_score", 0.0) if question_type == 'MSQ' else 0.0)
-                    }
+
+def normalize_difficulty(raw_value):
+    cleaned = " ".join(str(raw_value or "Medium").strip().upper().split())
+    if cleaned not in DIFFICULTY_MAP:
+        raise ValueError(
+            f"Unsupported difficulty '{raw_value}'. Allowed: Easy, Medium, Hard"
+        )
+    return DIFFICULTY_MAP[cleaned]
+
+
+@questions_bp.route("/questions", methods=["GET"])
+def list_questions():
+    try:
+        questions = [
+            dict(row)
+            for row in db.session.execute(
+                text(
+                    """
+                    SELECT
+                        question_id,
+                        question_id AS id,
+                        topic_name,
+                        question_text,
+                        question_type,
+                        difficulty_level,
+                        points,
+                        explanation,
+                        created_at
+                    FROM questions
+                    ORDER BY question_id DESC
+                    """
                 )
-        
-        db.session.commit()
-        return jsonify({
-            "success": True,
-            "message": "Question successfully integrated into master bank!",
-            "data": {"question_id": new_id}
-        }), 201
+            ).mappings()
+        ]
 
-    except Exception as e:
-        db.session.rollback()
-        log_error(e)
-        return jsonify({"success": False, "error": f"Internal database write error during question creation: {str(e)}"}), 500
+        options_by_question = {}
+        for row in db.session.execute(
+            text("SELECT * FROM question_options ORDER BY option_id ASC")
+        ).mappings():
+            opt = dict(row)
+            opt["is_correct"] = bool(opt["is_correct"])
+            options_by_question.setdefault(opt["question_id"], []).append(opt)
 
-# ====================================================================
-# 3. DELETE A QUESTION (With Cascade Cleanup Alignment)
-# ====================================================================
+        for q in questions:
+            q["options"] = options_by_question.get(q["question_id"], [])
+
+        return jsonify(questions), 200
+    except Exception as exc:
+        return jsonify({"error": f"Failed to fetch questions: {exc}"}), 500
+
+
 @questions_bp.route("/questions/<int:question_id>", methods=["DELETE"])
 def delete_question(question_id):
     try:
-        existing = db.session.execute(
-            text("SELECT question_id FROM questions WHERE question_id = :id LIMIT 1"),
-            {"id": question_id}
-        ).fetchone()
+        db.session.execute(
+            text("DELETE FROM question_options WHERE question_id = :question_id"),
+            {"question_id": question_id},
+        )
+        result = db.session.execute(
+            text("DELETE FROM questions WHERE question_id = :question_id"),
+            {"question_id": question_id},
+        )
+        if result.rowcount == 0:
+            db.session.rollback()
+            return jsonify({"error": f"Question {question_id} not found."}), 404
 
-        if not existing:
-            return jsonify({ "success": False, "error": "Question target not found" }), 404
-
-        db.session.execute(text("DELETE FROM question_options WHERE question_id = :id"), { "id": question_id })
-        db.session.execute(text("DELETE FROM questions WHERE question_id = :id"), { "id": question_id })
         db.session.commit()
-        
-        return jsonify({
-            "success": True,
-            "message": "Question permanently deleted from system directory."
-        }), 200
-
-    except Exception as e:
+        return jsonify({"success": True, "deleted_question_id": question_id}), 200
+    except Exception as exc:
         db.session.rollback()
-        log_error(e)
-        return jsonify({ "success": False, "error": "Failure during drop transaction" }), 500
+        return jsonify({"error": f"Failed to delete question: {exc}"}), 500
+    
+@questions_bp.route("/questions/<int:question_id>", methods=["PUT", "PATCH"])
+def update_question(question_id):
+    data = request.get_json(silent=True) or {}
+
+    question_text = str(data.get("question_text") or "").strip()
+    topic_name = str(data.get("topic_name") or "").strip()
+    explanation = str(data.get("explanation") or "").strip() or None
+    raw_points = data.get("points", 1)
+
+    if not question_text:
+        return jsonify({"error": "question_text is required."}), 400
+    if not topic_name:
+        return jsonify({"error": "topic_name is required."}), 400
+
+    try:
+        question_type = normalize_question_type(data.get("question_type"))
+        difficulty_level = normalize_difficulty(
+            data.get("difficulty_level") or data.get("difficulty")
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    try:
+        points = float(
+            1 if raw_points is None or str(raw_points).strip() == "" else raw_points
+        )
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid points value."}), 400
+
+    try:
+        exists = db.session.execute(
+            text("SELECT 1 FROM questions WHERE question_id = :question_id LIMIT 1"),
+            {"question_id": question_id},
+        ).first()
+        if not exists:
+            return jsonify({"error": f"Question {question_id} not found."}), 404
+
+        topic_exists = db.session.execute(
+            text("SELECT 1 FROM topics WHERE topic_name = :topic_name LIMIT 1"),
+            {"topic_name": topic_name},
+        ).first()
+        if not topic_exists:
+            db.session.execute(
+                text("INSERT INTO topics (topic_name) VALUES (:topic_name)"),
+                {"topic_name": topic_name},
+            )
+            db.session.flush()
+
+        db.session.execute(
+            text(
+                """
+                UPDATE questions
+                SET topic_name = :topic_name,
+                    question_text = :question_text,
+                    question_type = :question_type,
+                    difficulty_level = :difficulty_level,
+                    points = :points,
+                    explanation = :explanation
+                WHERE question_id = :question_id
+                """
+            ),
+            {
+                "question_id": question_id,
+                "topic_name": topic_name,
+                "question_text": question_text,
+                "question_type": question_type,
+                "difficulty_level": difficulty_level,
+                "points": points,
+                "explanation": explanation,
+            },
+        )
+
+        if "options" in data and isinstance(data["options"], list):
+            db.session.execute(
+                text("DELETE FROM question_options WHERE question_id = :question_id"),
+                {"question_id": question_id},
+            )
+            for opt in data["options"]:
+                opt_text = str((opt or {}).get("option_text") or "").strip()
+                if not opt_text:
+                    continue
+                is_correct = parse_bool((opt or {}).get("is_correct"))
+                opt_score = (opt or {}).get("option_score")
+                if opt_score is None or str(opt_score).strip() == "":
+                    opt_score = points if is_correct else 0
+                db.session.execute(
+                    text(
+                        """
+                        INSERT INTO question_options
+                            (question_id, option_text, is_correct, option_score)
+                        VALUES
+                            (:question_id, :option_text, :is_correct, :option_score)
+                        """
+                    ),
+                    {
+                        "question_id": question_id,
+                        "option_text": opt_text,
+                        "is_correct": int(is_correct),
+                        "option_score": float(opt_score),
+                    },
+                )
+
+        db.session.commit()
+        return jsonify({"success": True, "question_id": question_id}), 200
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"error": f"Failed to update question: {exc}"}), 500
+
+
+
+@questions_bp.route("/questions/upload-excel", methods=["POST"])
+def upload_questions_excel():
+    file = request.files.get("file")
+    if not file or not file.filename:
+        return jsonify({"error": "No file uploaded."}), 400
+
+    if not file.filename.lower().endswith(".xlsx"):
+        return jsonify({"error": "Only .xlsx Excel files are supported."}), 400
+
+    workbook = None
+    try:
+        workbook = load_workbook(filename=BytesIO(file.read()), read_only=True, data_only=True)
+        sheet = workbook.active
+        rows = list(sheet.iter_rows(values_only=True))
+    except Exception as exc:
+        return jsonify({"error": f"Could not read Excel file: {exc}"}), 400
+    finally:
+        if workbook is not None:
+            workbook.close()
+
+    if len(rows) < 2:
+        return jsonify({"error": "Excel sheet has no data rows."}), 400
+
+    headers = [str(h or "").strip().lower() for h in rows[0]]
+    missing = REQUIRED_COLUMNS - set(headers)
+    if missing:
+        return jsonify({"error": f"Missing required columns: {sorted(missing)}"}), 400
+
+    col_idx = {name: headers.index(name) for name in REQUIRED_COLUMNS}
+    grouped_questions = {}
+    errors = []
+
+    for row_num, row in enumerate(rows[1:], start=2):
+        if not row or all(cell is None or str(cell).strip() == "" for cell in row):
+            continue
+
+        q_text = str(get_cell(row, col_idx["question_text"]) or "").strip()
+        topic_name = str(get_cell(row, col_idx["topic_name"]) or "").strip()
+        explanation = str(get_cell(row, col_idx["explanation"]) or "").strip() or None
+        option_text = str(get_cell(row, col_idx["option_text"]) or "").strip()
+        is_correct = parse_bool(get_cell(row, col_idx["is_correct"]))
+
+        if not q_text:
+            errors.append(f"Row {row_num}: question_text is empty.")
+            continue
+        if not topic_name:
+            errors.append(f"Row {row_num}: topic_name is empty.")
+            continue
+
+        try:
+            q_type = normalize_question_type(get_cell(row, col_idx["question_type"]))
+            difficulty_level = normalize_difficulty(get_cell(row, col_idx["difficulty"]))
+        except ValueError as exc:
+            errors.append(f"Row {row_num}: {exc}")
+            continue
+
+        raw_points = get_cell(row, col_idx["points"])
+        try:
+            points = float(1 if raw_points is None or str(raw_points).strip() == "" else raw_points)
+        except (TypeError, ValueError):
+            errors.append(f"Row {row_num}: invalid points value.")
+            continue
+
+        key = (q_text, q_type, topic_name)
+        if key not in grouped_questions:
+            grouped_questions[key] = {
+                "topic_name": topic_name,
+                "question_text": q_text,
+                "question_type": q_type,
+                "difficulty_level": difficulty_level,
+                "points": points,
+                "explanation": explanation,
+                "options": [],
+            }
+
+        if option_text:
+            grouped_questions[key]["options"].append(
+                {"option_text": option_text, "is_correct": is_correct}
+            )
+
+    if errors:
+        return jsonify({"error": "Validation failed.", "details": errors}), 400
+
+    if not grouped_questions:
+        return jsonify({"error": "No valid question rows found."}), 400
+
+    inserted_questions = 0
+    inserted_options = 0
+
+    try:
+        for item in grouped_questions.values():
+            topic_exists = db.session.execute(
+                text("SELECT 1 FROM topics WHERE topic_name = :topic_name LIMIT 1"),
+                {"topic_name": item["topic_name"]},
+            ).first()
+            if not topic_exists:
+                db.session.execute(
+                    text("INSERT INTO topics (topic_name) VALUES (:topic_name)"),
+                    {"topic_name": item["topic_name"]},
+                )
+                db.session.flush()
+
+            result = db.session.execute(
+                text(
+                    """
+                    INSERT INTO questions
+                        (topic_name, question_text, question_type, difficulty_level, points, explanation)
+                    VALUES
+                        (:topic_name, :question_text, :question_type, :difficulty_level, :points, :explanation)
+                    """
+                ),
+                {
+                    "topic_name": item["topic_name"],
+                    "question_text": item["question_text"],
+                    "question_type": item["question_type"],
+                    "difficulty_level": item["difficulty_level"],
+                    "points": item["points"],
+                    "explanation": item["explanation"],
+                },
+            )
+            question_id = result.lastrowid
+            inserted_questions += 1
+
+            for opt in item["options"]:
+                db.session.execute(
+                    text(
+                        """
+                        INSERT INTO question_options
+                            (question_id, option_text, is_correct, option_score)
+                        VALUES
+                            (:question_id, :option_text, :is_correct, :option_score)
+                        """
+                    ),
+                    {
+                        "question_id": question_id,
+                        "option_text": opt["option_text"],
+                        "is_correct": int(opt["is_correct"]),
+                        "option_score": item["points"] if opt["is_correct"] else 0,
+                    },
+                )
+                inserted_options += 1
+
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"error": f"Database insert failed: {exc}"}), 500
+
+    return jsonify(
+        {
+            "success": True,
+            "questions_inserted": inserted_questions,
+            "options_inserted": inserted_options,
+        }
+    ), 201

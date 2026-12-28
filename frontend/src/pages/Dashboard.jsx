@@ -1,37 +1,37 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios'; 
+import axios from 'axios';
 import Sidebar from '../components/Sidebar';
 import AnalyticsDashboard from '../components/AnalyticsDashboard';
+import ExcelQuestionUpload from '../components/Dashboard/UploadExcel';
 
-// Granular Modular Tab Components
 import QuestionBankTab from '../components/Dashboard/QuestionBankTab';
 import ExamSuiteTab from '../components/Dashboard/ExamSuiteTab';
 import RoleTemplatesTab from '../components/Dashboard/RoleTemplatesTab';
 
-// NEW SEPARATED COMPONENTS IMPORT
 import AddCodingQuestionModal from '../components/Dashboard/AddCodingQuestionModal';
+
 
 export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
   const navigate = useNavigate();
   const dropdownRef = useRef(null);
   const questionTypeMenuRef = useRef(null);
-  
+
   // --- CORE SYSTEM DATA DIRECTORIES ---
   const [topics, setTopics] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [newTopicName, setNewTopicName] = useState('');
-  
+
   // --- ONBOARDING & ACCOUNT PROVISIONING MATRIX ---
   const [inviteEmailInput, setInviteEmailInput] = useState('');
   const [generatedLinkDisplay, setGeneratedLinkDisplay] = useState('');
   const [inviteRoleInput, setInviteRoleInput] = useState(currentUser?.role === 'editor' ? 'recruiter' : 'admin');
 
   // --- RECRUITER MULTI-CANDIDATE TRUE DROPDOWN STORAGE ---
-  const [allCandidates, setAllCandidates] = useState([]); 
+  const [allCandidates, setAllCandidates] = useState([]);
   const [candidateSearchInput, setCandidateSearchInput] = useState('');
-  const [selectedCandidates, setSelectedCandidates] = useState([]); 
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false); 
+  const [selectedCandidates, setSelectedCandidates] = useState([]);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
   // --- SHAREABLE ASSESSMENT LINK GENERATION STORAGE ---
   const [generatedExamLink, setGeneratedExamLink] = useState('');
@@ -40,7 +40,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
   const [filterTopic, setFilterTopic] = useState('');
   const [filterDifficulty, setFilterDifficulty] = useState('');
   const [showQuestionsActive, setShowQuestionsActive] = useState(true);
-  const [currentCenterView, setCurrentCenterView] = useState('questions'); 
+  const [currentCenterView, setCurrentCenterView] = useState('questions');
   const [expandedQuestions, setExpandedQuestions] = useState({});
 
   // View Switcher state
@@ -48,7 +48,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
 
   // --- COMPONENT MATRIX STATES: UNIFIED MULTI-INPUT SINGLE FORM ---
   const [examTitle, setExamTitle] = useState('');
-  const [examDuration, setExamDuration] = useState(60); 
+  const [examDuration, setExamDuration] = useState(60);
   const [enableNegativeMarking, setEnableNegativeMarking] = useState(false);
   const [startWindow, setStartWindow] = useState('');
   const [endWindow, setEndWindow] = useState('');
@@ -84,7 +84,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
 
   // --- BASE ENTITY STRUCTURAL INSTANTIATION BLOCKS ---
   const [formData, setFormData] = useState({
-    category_id: '', 
+    category_id: '',
     question_text: '',
     question_type: 'MCQ',
     difficulty_level: 'Easy',
@@ -99,7 +99,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
   ]);
 
   const [topicsPage, setTopicsPage] = useState(1);
-  const [topicsLimit] = useState(20); 
+  const [topicsLimit] = useState(20);
   const [totalTopicsRecords, setTotalTopicsRecords] = useState(0);
 
   const isRecruiter = currentUser?.role === 'recruiter';
@@ -220,7 +220,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
           medium: parseInt(examBlueprint[tid].medium || 0, 10),
           hard: parseInt(examBlueprint[tid].hard || 0, 10)
         }));
-      
+
       const codingPayload = examBlueprint["CODING"] || { easy: 0, medium: 0, hard: 0 };
 
       await axios.post(`${API_BASE_URL}/job-roles/save-blueprint`, {
@@ -310,7 +310,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       fetchLiveCampusSchedules();
       fetchGradingSubmissions();
       fetchJobRoleTemplates();
-      fetchAllCandidatesPool(); 
+      fetchAllCandidatesPool();
     }
   }, [filterTopic, filterDifficulty, activeTab, topicsPage]);
 
@@ -366,7 +366,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
     }
     try {
       await axios.post(`${API_BASE_URL}/questions`, {
-        topic_name: formData.category_id, 
+        topic_name: formData.category_id,
         question_text: formData.question_text,
         question_type: formData.question_type,
         difficulty_level: formData.difficulty_level,
@@ -378,7 +378,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       triggerPopup("added successfully to the database");
       setFormData({ category_id: '', question_text: '', question_type: 'MCQ', difficulty_level: 'Easy', explanation: '', points: 1, fitb_answer: '' });
       setOptions([{ option_text: '', is_correct: false, option_score: 0 }, { option_text: '', is_correct: false, option_score: 0 }]);
-      setIsAddQuestionModalOpen(false); 
+      setIsAddQuestionModalOpen(false);
       fetchQuestions();
     } catch (err) {
       triggerPopup(err.response?.data?.error || "Direct write verification aborted.", "error");
@@ -416,7 +416,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
     } else {
       setSelectedCandidates([...selectedCandidates, candidateObj]);
     }
-    setCandidateSearchInput(''); 
+    setCandidateSearchInput('');
   };
 
   const removeCandidateFromSelection = (candidateId) => {
@@ -425,8 +425,8 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
 
   const handleDeployUnifiedLiveExam = async (e) => {
     e.preventDefault();
-    if (isDeploying) return; 
-    
+    if (isDeploying) return;
+
     if (!startWindow || !endWindow) {
       triggerPopup("Validation Error: Timestamps are mandatory.", "error");
       return;
@@ -444,14 +444,14 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
     const codingBlueprintPayload = examBlueprint["CODING"] || { easy: 0, medium: 0, hard: 0 };
 
     try {
-      setIsDeploying(true); 
+      setIsDeploying(true);
       setGeneratedExamLink('');
 
       const response = await axios.post(`${API_BASE_URL}/exams`, {
         title: examTitle,
         duration_minutes: Number(examDuration),
         enable_negative_marking: enableNegativeMarking,
-        negative_score: enableNegativeMarking ? 1.00 : 0.00, 
+        negative_score: enableNegativeMarking ? 1.00 : 0.00,
         start_window: startWindow,
         end_window: endWindow,
         topic_blueprints: flatBlueprintsPayload,
@@ -460,7 +460,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
           medium: parseInt(codingBlueprintPayload.medium || 0, 10),
           hard: parseInt(codingBlueprintPayload.hard || 0, 10)
         },
-        candidate_ids: selectedCandidates.map(c => c.id) 
+        candidate_ids: selectedCandidates.map(c => c.id)
       });
 
       const responseBody = response.data;
@@ -473,7 +473,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       } else {
         if (responseBody.exam_share_url) setGeneratedExamLink(responseBody.exam_share_url);
       }
-      
+
       setExamTitle('');
       setExamDuration(60);
       setEnableNegativeMarking(false);
@@ -482,7 +482,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       setSelectedRoleTemplate('');
       setSelectedCandidates([]);
       setCandidateSearchInput('');
-      
+
       const resetMap = {};
       topics.forEach(t => { resetMap[t.topic_id] = { easy: 0, medium: 0, hard: 0 }; });
       resetMap["CODING"] = { easy: 0, medium: 0, hard: 0 };
@@ -491,12 +491,12 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
     } catch (err) {
       triggerPopup(err.response?.data?.error || "Live deployment sequence aborted.", "error");
     } finally {
-      setIsDeploying(false); 
+      setIsDeploying(false);
     }
   };
 
   const filteredCandidatesDropdown = [...allCandidates]
-    .sort((a, b) => Number(a.id || 0) - Number(b.id || 0)) 
+    .sort((a, b) => Number(a.id || 0) - Number(b.id || 0))
     .filter(cand => {
       const cleanFilterStr = candidateSearchInput.toLowerCase().trim();
       if (!cleanFilterStr) return true;
@@ -512,22 +512,21 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
     count: Array.isArray(questions) ? questions.filter(q => String(q.category_id) === String(t.topic_name)).length : 0
   }));
 
-  const badgeColor = (level) => 
-    level === 'Easy' ? { bg: 'rgba(46, 204, 113, 0.15)', text: '#27ae60' } : 
-    level === 'Medium' ? { bg: 'rgba(241, 196, 15, 0.15)', text: '#d35400' } : 
-    { bg: 'rgba(231, 76, 60, 0.15)', text: '#c0392b' };
+  const badgeColor = (level) =>
+    level === 'Easy' ? { bg: 'rgba(46, 204, 113, 0.15)', text: '#27ae60' } :
+      level === 'Medium' ? { bg: 'rgba(241, 196, 15, 0.15)', text: '#d35400' } :
+        { bg: 'rgba(231, 76, 60, 0.15)', text: '#c0392b' };
 
   return (
     <div style={{ display: 'flex', width: '100vw', height: '100vh', backgroundColor: '#f1f5f9', color: '#1e293b', fontFamily: 'sans-serif', boxSizing: 'border-box', overflow: 'hidden' }}>
-      
-      {/* DECOUPLED SIDEBAR POPOVER ROUTING RIG */}
+
       <div style={{ position: 'relative' }} ref={questionTypeMenuRef}>
-        <Sidebar 
-          currentUser={currentUser} 
+        <Sidebar
+          currentUser={currentUser}
           onLogout={() => setLogoutConfirmOpen(true)}
           newTopicName={newTopicName}
           setNewTopicName={setNewTopicName}
-          onAddTopic={handleAddTopic} 
+          onAddTopic={handleAddTopic}
           topics={topics}
           isSidebarVisible={isSidebarVisible}
           setIsSidebarVisible={setIsSidebarVisible}
@@ -541,10 +540,10 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
           }}
         />
 
-        {/* Dynamic Entry Selection Dropdown Popup Trigger Menu */}
+
         {showTypeSelectionDropdown && (
           <div style={{ position: 'absolute', left: '260px', top: '210px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', padding: '6px', zIndex: 10000, display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '200px' }}>
-            <button 
+            <button
               onClick={() => { setIsAddQuestionModalOpen(true); setShowTypeSelectionDropdown(false); }}
               style={{ width: '100%', padding: '10px 12px', textAlign: 'left', background: 'transparent', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', color: '#334155', fontWeight: 'normal' }}
               onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f1f5f9'}
@@ -552,7 +551,19 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
             >
               Standard Question (MCQ/MSQ/FITB)
             </button>
-            <button 
+            
+          <ExcelQuestionUpload
+              API_BASE_URL={API_BASE_URL}
+              onUploaded={() => {
+               
+              }}
+            />
+
+           
+
+          
+
+            <button
               onClick={() => { setIsCodingModalOpen(true); setShowTypeSelectionDropdown(false); }}
               style={{ width: '100%', padding: '10px 12px', textAlign: 'left', background: 'transparent', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', color: '#334155', fontWeight: 'normal' }}
               onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f1f5f9'}
@@ -571,15 +582,15 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       )}
 
       <main style={{ flex: 1, backgroundColor: '#f8fafc', padding: '24px', overflowY: 'auto', height: '100%', boxSizing: 'border-box', borderRight: isRecruiter ? 'none' : '1px solid #cbd5e1' }}>
-        
+
         <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #cbd5e1', marginBottom: '24px', paddingBottom: '10px' }}>
           <button type="button" onClick={() => setActiveTab('questions')} style={{ padding: '10px 20px', backgroundColor: activeTab === 'questions' ? '#0284c7' : 'transparent', color: activeTab === 'questions' ? '#fff' : '#64748b', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>Question Bank Manager</button>
           <button type="button" onClick={() => setActiveTab('exams')} style={{ padding: '10px 20px', backgroundColor: activeTab === 'exams' ? '#0284c7' : 'transparent', color: activeTab === 'exams' ? '#fff' : '#64748b', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>Exam Configuration Suite</button>
-          
+
           {!isRecruiter && (
             <button type="button" onClick={() => setActiveTab('templates')} style={{ padding: '10px 20px', backgroundColor: activeTab === 'templates' ? '#0284c7' : 'transparent', color: activeTab === 'templates' ? '#fff' : '#64748b', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>Role Template Settings</button>
           )}
-          
+
           <button type="button" onClick={() => setActiveTab('analytics')} style={{ padding: '10px 20px', backgroundColor: activeTab === 'analytics' ? '#0284c7' : 'transparent', color: activeTab === 'analytics' ? '#fff' : '#64748b', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>Performance Analytics</button>
 
           {isRecruiter && (
@@ -612,10 +623,10 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
         {activeTab === 'exams' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '24px', boxSizing: 'border-box' }}>
-              
+
               <div ref={dropdownRef} style={{ marginBottom: '24px', position: 'relative' }}>
                 <label style={{ display: 'block', marginBottom: '8px', fontSize: '11px', fontWeight: '700', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.3px' }}>Target candidates</label>
-                
+
                 {selectedCandidates.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px', padding: '8px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
                     {selectedCandidates.map(cand => (
@@ -627,16 +638,16 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
                   </div>
                 )}
 
-                <input 
-                  type="text" 
-                  placeholder="select candidate" 
-                  value={candidateSearchInput} 
+                <input
+                  type="text"
+                  placeholder="select candidate"
+                  value={candidateSearchInput}
                   onFocus={() => setIsDropdownOpen(true)}
                   onClick={() => setIsDropdownOpen(true)}
                   onChange={(e) => setCandidateSearchInput(e.target.value)}
                   style={{ width: '100%', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '14px', boxSizing: 'border-box', backgroundColor: '#ffffff', outline: 'none' }}
                 />
-                
+
                 {isDropdownOpen && (
                   <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', marginTop: '4px', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', zIndex: 120, maxHeight: '220px', overflowY: 'auto' }}>
                     {filteredCandidatesDropdown.length === 0 ? (
@@ -645,8 +656,8 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
                       filteredCandidatesDropdown.map(cand => {
                         const isAttached = selectedCandidates.some(c => c.id === cand.id);
                         return (
-                          <div 
-                            key={cand.id} 
+                          <div
+                            key={cand.id}
                             onClick={() => handleToggleCandidateToken(cand)}
                             style={{ padding: '12px 16px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', backgroundColor: isAttached ? '#f0fdf4' : 'transparent', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                             onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f1f5f9'}
@@ -708,9 +719,9 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
         )}
 
         {activeTab === 'analytics' && (
-          <AnalyticsDashboard 
-            API_BASE_URL={API_BASE_URL} 
-            studentSubmissions={studentSubmissions} 
+          <AnalyticsDashboard
+            API_BASE_URL={API_BASE_URL}
+            studentSubmissions={studentSubmissions}
           />
         )}
 
@@ -729,7 +740,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
                         Window: <strong>{new Date(slot.start_window).toLocaleString()}</strong> – <strong>{new Date(slot.end_window).toLocaleString()}</strong>
                       </p>
                     </div>
-                    <span style={{ 
+                    <span style={{
                       padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: '700',
                       backgroundColor: slot.status === 'Active' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(2, 132, 199, 0.15)',
                       color: slot.status === 'Active' ? '#16a34a' : '#0284c7'
@@ -746,7 +757,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
 
       {!isRecruiter && (
         <section style={{ width: '320px', minWidth: '320px', backgroundColor: '#ffffff', padding: '24px', display: 'flex', flexDirection: 'column', gap: '24px', boxSizing: 'border-box', borderLeft: '1px solid #cbd5e1' }}>
-          
+
           <div style={{ padding: '16px', backgroundColor: '#f8fafc', borderRadius: '10px', border: '1px solid #cbd5e1' }}>
             <h4 style={{ margin: '0 0 12px 0', fontSize: '12px', fontWeight: '700', color: '#0284c7', textTransform: 'uppercase' }}>Provision Workspace Access</h4>
             <form onSubmit={handleInviteGeneration} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -783,16 +794,16 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
             <h4 style={{ margin: '0 0 12px 0', fontSize: '11px', textTransform: 'uppercase', color: '#64748b', fontWeight: '700', letterSpacing: '0.5px' }}>Master Registry Volume Map</h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               {topicBreakdown.map(item => (
-                <div 
-                  key={item.id} 
-                  style={{ 
-                    display: 'flex', 
-                    justifyContent: 'space-between', 
-                    alignItems: 'center', 
-                    padding: '10px 14px', 
-                    backgroundColor: item.count > 0 ? 'rgba(2, 132, 199, 0.08)' : '#f1f5f9', 
-                    borderRadius: '6px', 
-                    fontSize: '13px', 
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '10px 14px',
+                    backgroundColor: item.count > 0 ? 'rgba(2, 132, 199, 0.08)' : '#f1f5f9',
+                    borderRadius: '6px',
+                    fontSize: '13px',
                     border: item.count > 0 ? '1px solid #0284c7' : '1px solid #e2e8f0',
                     transition: 'all 0.2s ease'
                   }}
@@ -814,9 +825,9 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       {isAddQuestionModalOpen && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.4)', backdropFilter: 'blur(4px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 9999 }}>
           <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', padding: '28px', borderRadius: '12px', width: '600px', maxWidth: '90%', maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.15)', position: 'relative' }}>
-            
-            <button 
-              type="button" 
+
+            <button
+              type="button"
               onClick={() => setIsAddQuestionModalOpen(false)}
               style={{ position: 'absolute', top: '20px', right: '20px', background: 'transparent', border: 'none', color: '#64748b', fontSize: '20px', fontWeight: 'bold', cursor: 'pointer', padding: '4px', lineHeight: '1' }}
             >
@@ -824,23 +835,23 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
             </button>
 
             <h3 style={{ color: '#0f172a', margin: '0 0 20px 0', fontSize: '18px', fontWeight: '800' }}>Standard Question Design Terminal</h3>
-            
+
             <form onSubmit={handleSaveQuestion} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
                 <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700' }}>CATEGORY</label>
-                <select value={formData.category_id} onChange={(e) => setFormData({...formData, category_id: e.target.value})} required style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', fontSize: '13px' }}>
+                <select value={formData.category_id} onChange={(e) => setFormData({ ...formData, category_id: e.target.value })} required style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', fontSize: '13px' }}>
                   <option value="">-- Select Mapped Topic Category --</option>
                   {topics.map(t => <option key={t.topic_id} value={t.topic_name}>{t.topic_name}</option>)}
                 </select>
               </div>
               <div>
                 <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700' }}>QUESTION TEXT</label>
-                <textarea rows="3" value={formData.question_text} onChange={(e) => setFormData({...formData, question_text: e.target.value})} required style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', resize: 'vertical', fontSize: '13px' }} />
+                <textarea rows="3" value={formData.question_text} onChange={(e) => setFormData({ ...formData, question_text: e.target.value })} required style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', resize: 'vertical', fontSize: '13px' }} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div>
                   <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700' }}>QUESTION TYPE</label>
-                  <select value={formData.question_type} onChange={(e) => setFormData({...formData, question_type: e.target.value})} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', fontSize: '13px' }}>
+                  <select value={formData.question_type} onChange={(e) => setFormData({ ...formData, question_type: e.target.value })} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', fontSize: '13px' }}>
                     <option value="MCQ">Multiple Choice Question (MCQ)</option>
                     <option value="MSQ">Multiple Select Question (MSQ)</option>
                     <option value="FITB">Fill In The Blanks (FITB)</option>
@@ -848,13 +859,13 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
                 </div>
                 <div>
                   <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700' }}>TOTAL POINTS</label>
-                  <input type="number" min="1" value={formData.points} onChange={(e) => setFormData({...formData, points: e.target.value})} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', boxSizing: 'border-box', outline: 'none', fontSize: '13px' }} />
+                  <input type="number" min="1" value={formData.points} onChange={(e) => setFormData({ ...formData, points: e.target.value })} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', boxSizing: 'border-box', outline: 'none', fontSize: '13px' }} />
                 </div>
               </div>
 
               <div>
                 <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700', textTransform: 'uppercase' }}>Difficulty Level</label>
-                <select value={formData.difficulty_level} onChange={(e) => setFormData({...formData, difficulty_level: e.target.value})} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', fontSize: '13px' }}>
+                <select value={formData.difficulty_level} onChange={(e) => setFormData({ ...formData, difficulty_level: e.target.value })} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', fontSize: '13px' }}>
                   <option value="Easy">Easy</option>
                   <option value="Medium">Medium</option>
                   <option value="Hard">Hard</option>
@@ -871,7 +882,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
                       </span>
                     </div>
                     <label style={{ display: 'block', color: '#0284c7', fontSize: '11px', marginBottom: '6px', fontWeight: '700' }}>BLANK SOLUTION MATCH</label>
-                    <input type="text" placeholder="Type answer string..." value={formData.fitb_answer} onChange={(e) => setFormData({...formData, fitb_answer: e.target.value})} required style={{ width: '100%', padding: '10px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', boxSizing: 'border-box', outline: 'none', fontSize: '13px' }} />
+                    <input type="text" placeholder="Type answer string..." value={formData.fitb_answer} onChange={(e) => setFormData({ ...formData, fitb_answer: e.target.value })} required style={{ width: '100%', padding: '10px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', boxSizing: 'border-box', outline: 'none', fontSize: '13px' }} />
                   </div>
                 ) : (
                   <div>
@@ -879,23 +890,23 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
                       <span style={{ color: '#0284c7', fontSize: '12px', fontWeight: '700' }}>Add question Options</span>
                       <button type="button" onClick={() => setOptions([...options, { option_text: '', is_correct: false, option_score: 0 }])} style={{ padding: '4px 10px', backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '700' }}>+ Add Choice Option</button>
                     </div>
-                    
+
                     {options.map((opt, index) => (
                       <div key={index} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
                         <input type={formData.question_type === 'MCQ' ? "radio" : "checkbox"} name="q_opt_radio_grp" checked={opt.is_correct} onChange={(e) => handleOptionChange(index, 'is_correct', e.target.checked)} style={{ cursor: 'pointer', width: '16px', height: '16px' }} />
                         <input type="text" placeholder="Option label" value={opt.option_text} onChange={(e) => handleOptionChange(index, 'option_text', e.target.value)} required style={{ flex: 1, padding: '8px 12px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '4px', fontSize: '13px', outline: 'none' }} />
-                        
+
                         {formData.question_type === 'MSQ' && (
-                          <input 
-                            type="number" 
-                            step="0.01" 
+                          <input
+                            type="number"
+                            step="0.01"
                             placeholder="Pts"
-                            value={opt.option_score} 
-                            onChange={(e) => handleOptionChange(index, 'option_score', e.target.value)} 
-                            style={{ width: '75px', padding: '8px 4px', backgroundColor: '#ffffff', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '4px', textAlign: 'center', fontWeight: '700', fontSize: '13px' }} 
+                            value={opt.option_score}
+                            onChange={(e) => handleOptionChange(index, 'option_score', e.target.value)}
+                            style={{ width: '75px', padding: '8px 4px', backgroundColor: '#ffffff', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '4px', textAlign: 'center', fontWeight: '700', fontSize: '13px' }}
                           />
                         )}
-                        
+
                         {options.length > 2 && (
                           <button type="button" onClick={() => setOptions(options.filter((_, idx) => idx !== index))} style={{ padding: '8px', backgroundColor: '#ef4444', border: 'none', color: '#fff', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>✕</button>
                         )}
@@ -904,12 +915,12 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
                   </div>
                 )}
               </div>
-              
+
               <div>
                 <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700', textTransform: 'uppercase' }}>Solution Explanation (Optional)</label>
-                <textarea rows="2" placeholder="Provide context formulas or solution" value={formData.explanation} onChange={(e) => setFormData({...formData, explanation: e.target.value})} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', fontSize: '13px', outline: 'none', resize: 'none', boxSizing: 'border-box' }} />
+                <textarea rows="2" placeholder="Provide context formulas or solution" value={formData.explanation} onChange={(e) => setFormData({ ...formData, explanation: e.target.value })} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', fontSize: '13px', outline: 'none', resize: 'none', boxSizing: 'border-box' }} />
               </div>
-              
+
               <button type="submit" style={{ padding: '12px', backgroundColor: '#10b981', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: '800', cursor: 'pointer', fontSize: '14px', marginTop: '4px' }}>Save Question to Database</button>
             </form>
           </div>
@@ -917,7 +928,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       )}
 
       {/* DECOUPLED INDEPENDENT CODING MODAL TERMINAL */}
-      <AddCodingQuestionModal 
+      <AddCodingQuestionModal
         isOpen={isCodingModalOpen}
         onClose={() => setIsCodingModalOpen(false)}
         topics={topics}
@@ -933,20 +944,20 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       {/* ==================================================================== */}
       {onScreenAlert.show && (
         <div style={{
-          position: 'fixed', 
-          top: '24px', 
+          position: 'fixed',
+          top: '24px',
           left: '50%',
           transform: 'translateX(-50%)',
           backgroundColor: onScreenAlert.type === 'error' ? '#991b1b' : '#4ade80', // Deep muted crimson / forest velvet green
-          color: '#f8fafc', 
-          padding: '12px 28px', 
+          color: '#f8fafc',
+          padding: '12px 28px',
           borderRadius: '30px',
-          fontWeight: '600', 
-          fontSize: '13.5px', 
+          fontWeight: '600',
+          fontSize: '13.5px',
           zIndex: 999999,
           boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05)',
-          display: 'flex', 
-          alignItems: 'center', 
+          display: 'flex',
+          alignItems: 'center',
           gap: '10px',
           border: onScreenAlert.type === 'error' ? '1px solid #f87171' : '1px solid #4ade80',
           letterSpacing: '0.2px'

@@ -1,6 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
+function buildApiUrl(API_BASE_URL, path) {
+  const cleanBase = (API_BASE_URL || '').trim().replace(/\/$/, '');
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (!cleanBase) return `/api${normalizedPath}`;
+  return cleanBase.endsWith('/api')
+    ? `${cleanBase}${normalizedPath}`
+    : `${cleanBase}/api${normalizedPath}`;
+}
+
 export default function QuestionBankTab({
   currentCenterView,
   showQuestionsActive,
@@ -22,88 +31,209 @@ export default function QuestionBankTab({
   setTopicsPage,
   totalTopicsRecords,
   topicsLimit,
-  API_BASE_URL
+  API_BASE_URL,
+  onQuestionUpdated
 }) {
-  // --- LOCAL FILTERING STATES ---
   const [filterTopic, setFilterTopic] = useState('');
   const [filterDifficulty, setFilterDifficulty] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  
-  // --- INTERACTIVE ENHANCED RUNTIME DATA STORAGE HOLDER ---
   const [enrichedCodingData, setEnrichedCodingData] = useState({});
 
-  // 🚀 FRONTEND FIX: Pre-fetch all coding specifications on load to populate titles immediately
+  // --- INLINE EDIT STATES ---
+  const [editingQuestionId, setEditingQuestionId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+
   useEffect(() => {
+    if (currentCenterView !== 'questions' || !showQuestionsActive) return;
+
+    let cancelled = false;
+
     const preFetchCodingMetadata = async () => {
       try {
-        const cleanBaseUrl = (API_BASE_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
-        let targetUrl = `${cleanBaseUrl}/questions/coding`;
-        
-        if (!cleanBaseUrl.endsWith('/api')) {
-          targetUrl = `${cleanBaseUrl}/api/questions/coding`;
-        }
+        const res = await axios.get(buildApiUrl(API_BASE_URL, '/questions/coding'));
+        const items = Array.isArray(res.data?.data) ? res.data.data : [];
+        if (cancelled || !res.data?.success) return;
 
-        const res = await axios.get(targetUrl);
-        if (res.data && res.data.success) {
-          const mapping = {};
-          res.data.data.forEach(item => {
-            mapping[item.question_id] = {
-              coding_metadata: item.coding_metadata,
-              coding_test_cases: item.coding_test_cases || item.test_cases
-            };
-          });
-          setEnrichedCodingData(mapping);
-        }
+        const mapping = {};
+        items.forEach((item) => {
+          mapping[item.question_id] = {
+            coding_metadata: item.coding_metadata,
+            coding_test_cases: item.coding_test_cases || item.test_cases || []
+          };
+        });
+        setEnrichedCodingData(mapping);
       } catch (err) {
-        console.error("Initial coding metadata pre-fetch failed:", err);
+        if (!cancelled) {
+          console.error('Initial coding metadata pre-fetch failed:', err);
+        }
       }
     };
 
-    if (currentCenterView === 'questions' && showQuestionsActive) {
-      preFetchCodingMetadata();
-    }
+    preFetchCodingMetadata();
+    return () => {
+      cancelled = true;
+    };
   }, [currentCenterView, showQuestionsActive, API_BASE_URL]);
 
-  // --- DYNAMIC FILTER RUNTIME MATRIX ---
-  const filteredQuestions = (questions || []).filter(q => {
-    const matchesTopic = !filterTopic || String(q.category_id || q.topic_name).toLowerCase().trim() === filterTopic.toLowerCase().trim();
-    const matchesDifficulty = !filterDifficulty || String(q.difficulty_level).toLowerCase().trim() === filterDifficulty.toLowerCase().trim();
-    const matchesSearch = !searchQuery || String(q.question_text).toLowerCase().includes(searchQuery.toLowerCase());
+  const filteredQuestions = (questions || []).filter((q) => {
+    const normalizedFilter = filterTopic.toLowerCase().trim();
+    const matchesTopic =
+      !normalizedFilter ||
+      String(q.topic_name || '').toLowerCase().trim() === normalizedFilter ||
+      String(q.category_id ?? '').toLowerCase().trim() === normalizedFilter;
+    const matchesDifficulty =
+      !filterDifficulty ||
+      String(q.difficulty_level || '').toLowerCase().trim() ===
+        filterDifficulty.toLowerCase().trim();
+    const matchesSearch =
+      !searchQuery ||
+      String(q.question_text || '')
+        .toLowerCase()
+        .includes(searchQuery.toLowerCase());
     return matchesTopic && matchesDifficulty && matchesSearch;
   });
 
-  // --- ACCORDION TOGGLE HOOK (Kept intact for manual refresh if needed) ---
   const handleToggleAccordion = async (qId, qType) => {
     const isNowExpanding = !expandedQuestions[qId];
-    setExpandedQuestions(prev => ({ ...prev, [qId]: isNowExpanding }));
+    setExpandedQuestions((prev) => ({ ...prev, [qId]: isNowExpanding }));
 
-    if (isNowExpanding && qType?.toUpperCase().trim() === 'CODING' && !enrichedCodingData[qId]) {
+    if (
+      isNowExpanding &&
+      qType?.toUpperCase().trim() === 'CODING' &&
+      !enrichedCodingData[qId]
+    ) {
       try {
-        const cleanBaseUrl = (API_BASE_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
-        let targetUrl = `${cleanBaseUrl}/questions/coding`;
-        
-        if (!cleanBaseUrl.endsWith('/api')) {
-          targetUrl = `${cleanBaseUrl}/api/questions/coding`;
-        }
+        const res = await axios.get(buildApiUrl(API_BASE_URL, '/questions/coding'));
+        const items = Array.isArray(res.data?.data) ? res.data.data : [];
+        if (!res.data?.success) return;
 
-        const res = await axios.get(targetUrl);
-        if (res.data && res.data.success) {
-          const targetedQuestion = res.data.data.find(item => item.question_id === qId);
-          if (targetedQuestion) {
-            setEnrichedCodingData(prev => ({
-              ...prev,
-              [qId]: {
-                coding_metadata: targetedQuestion.coding_metadata,
-                coding_test_cases: targetedQuestion.coding_test_cases || targetedQuestion.test_cases
-              }
-            }));
-          }
+        const targetedQuestion = items.find((item) => item.question_id === qId);
+        if (targetedQuestion) {
+          setEnrichedCodingData((prev) => ({
+            ...prev,
+            [qId]: {
+              coding_metadata: targetedQuestion.coding_metadata,
+              coding_test_cases:
+                targetedQuestion.coding_test_cases ||
+                targetedQuestion.test_cases ||
+                []
+            }
+          }));
         }
       } catch (err) {
-        console.error("Manual lazy accordion fetch failed:", err);
+        console.error('Manual lazy accordion fetch failed:', err);
       }
     }
   };
+
+  // --- EDIT HANDLERS ---
+  const openEditQuestion = (q) => {
+    const qId = q.question_id ?? q.id;
+    setEditingQuestionId(qId);
+    setEditError('');
+    setEditDraft({
+      topic_name: q.topic_name || '',
+      question_text: q.question_text || '',
+      question_type: q.question_type || 'MCQ',
+      difficulty_level: q.difficulty_level || 'Medium',
+      points: q.points ?? 1,
+      explanation: q.explanation || '',
+      options: Array.isArray(q.options)
+        ? q.options.map((opt) => ({
+            option_text: opt.option_text || '',
+            is_correct: Boolean(opt.is_correct),
+            option_score: opt.option_score ?? ''
+          }))
+        : []
+    });
+  };
+
+  const cancelEditQuestion = () => {
+    setEditingQuestionId(null);
+    setEditDraft(null);
+    setEditError('');
+  };
+
+  const handleEditOptionChange = (idx, field, value) => {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const updated = prev.options.map((opt, i) =>
+        i === idx ? { ...opt, [field]: value } : opt
+      );
+      return { ...prev, options: updated };
+    });
+  };
+
+  const handleAddEditOption = () => {
+    setEditDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            options: [
+              ...prev.options,
+              { option_text: '', is_correct: false, option_score: '' }
+            ]
+          }
+        : prev
+    );
+  };
+
+  const handleRemoveEditOption = (idx) => {
+    setEditDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            options: prev.options.filter((_, i) => i !== idx)
+          }
+        : prev
+    );
+  };
+
+  const handleSubmitEdit = async (e) => {
+    e.preventDefault();
+    if (!editingQuestionId || !editDraft) return;
+
+    setSavingEdit(true);
+    setEditError('');
+
+    try {
+      const payload = {
+        topic_name: editDraft.topic_name.trim(),
+        question_text: editDraft.question_text.trim(),
+        question_type: editDraft.question_type,
+        difficulty_level: editDraft.difficulty_level,
+        points: Number(editDraft.points),
+        explanation: editDraft.explanation.trim(),
+        options: editDraft.options
+          .filter((opt) => opt.option_text.trim() !== '')
+          .map((opt) => ({
+            option_text: opt.option_text.trim(),
+            is_correct: Boolean(opt.is_correct),
+            option_score: opt.option_score === '' ? null : Number(opt.option_score)
+          }))
+      };
+
+      const res = await axios.put(
+        buildApiUrl(API_BASE_URL, `/questions/${editingQuestionId}`),
+        payload
+      );
+
+      if (onQuestionUpdated) {
+        await onQuestionUpdated(editingQuestionId, payload, res.data);
+      }
+      cancelEditQuestion();
+    } catch (err) {
+      setEditError(
+        err.response?.data?.error || 'Failed to update question.'
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+
 
   return (
     <>
@@ -291,7 +421,141 @@ export default function QuestionBankTab({
                             <p style={{ margin: 0, fontSize: '13px', color: '#475569', lineHeight: '1.4' }}>{q.explanation}</p>
                           </div>
                         )}
+                        
                         <button onClick={() => handleDeleteQuestion(q.question_id)} style={{ alignSelf: 'flex-start', padding: '4px 12px', background: '#ef4444', border: 'none', color: '#fff', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', marginTop: '4px' }}>Delete Question</button>
+                        <button type="button" onClick={() => openEditQuestion(q)}  style={{ alignSelf: 'flex-start', padding: '4px 12px', background: '#1605ff', border: 'none', color: '#fff', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', marginTop: '4px' }} >
+  Edit
+</button>
+
+{editingQuestionId === (q.question_id ?? q.id) && editDraft && (
+  <form
+    onSubmit={handleSubmitEdit}
+    style={{
+      display: 'grid',
+      gap: '10px',
+      marginTop: '12px',
+      padding: '12px',
+      border: '1px solid #d1d5db',
+      borderRadius: '8px'
+    }}
+  >
+    <input
+      type="text"
+      placeholder="Topic name"
+      value={editDraft.topic_name}
+      onChange={(e) =>
+        setEditDraft((prev) => ({ ...prev, topic_name: e.target.value }))
+      }
+      required
+    />
+
+    <textarea
+      rows={3}
+      placeholder="Question text"
+      value={editDraft.question_text}
+      onChange={(e) =>
+        setEditDraft((prev) => ({ ...prev, question_text: e.target.value }))
+      }
+      required
+    />
+
+    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+      <select
+        value={editDraft.question_type}
+        onChange={(e) =>
+          setEditDraft((prev) => ({ ...prev, question_type: e.target.value }))
+        }
+      >
+        <option value="MCQ">MCQ</option>
+        <option value="MSQ">MSQ</option>
+        <option value="FITB">FITB</option>
+        <option value="CODING">CODING</option>
+      </select>
+
+      <select
+        value={editDraft.difficulty_level}
+        onChange={(e) =>
+          setEditDraft((prev) => ({
+            ...prev,
+            difficulty_level: e.target.value
+          }))
+        }
+      >
+        <option value="Easy">Easy</option>
+        <option value="Medium">Medium</option>
+        <option value="Hard">Hard</option>
+      </select>
+
+      <input
+        type="number"
+        step="0.01"
+        min="0"
+        value={editDraft.points}
+        onChange={(e) =>
+          setEditDraft((prev) => ({ ...prev, points: e.target.value }))
+        }
+        required
+      />
+    </div>
+
+    <textarea
+      rows={2}
+      placeholder="Explanation (optional)"
+      value={editDraft.explanation}
+      onChange={(e) =>
+        setEditDraft((prev) => ({ ...prev, explanation: e.target.value }))
+      }
+    />
+
+    {editDraft.question_type !== 'CODING' && (
+      <div style={{ display: 'grid', gap: '6px' }}>
+        {editDraft.options.map((opt, idx) => (
+          <div
+            key={idx}
+            style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
+          >
+            <input
+              type="text"
+              placeholder={`Option ${idx + 1}`}
+              value={opt.option_text}
+              onChange={(e) =>
+                handleEditOptionChange(idx, 'option_text', e.target.value)
+              }
+            />
+            <label style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                checked={opt.is_correct}
+                onChange={(e) =>
+                  handleEditOptionChange(idx, 'is_correct', e.target.checked)
+                }
+              />
+              Correct
+            </label>
+            <button type="button" onClick={() => handleRemoveEditOption(idx)}>
+              Remove
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={handleAddEditOption}>
+          + Add Option
+        </button>
+      </div>
+    )}
+
+    {editError && <span style={{ color: '#dc2626' }}>{editError}</span>}
+
+    <div style={{ display: 'flex', gap: '8px' }}>
+      <button type="submit" disabled={savingEdit}>
+        {savingEdit ? 'Saving...' : 'Save Changes'}
+      </button>
+      <button type="button" onClick={cancelEditQuestion} disabled={savingEdit}>
+        Cancel
+      </button>
+    </div>
+  </form>
+)}
+
                       </div>
                     )}
                   </div>

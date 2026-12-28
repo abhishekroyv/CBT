@@ -86,7 +86,7 @@ export default function App() {
   };
 
   return (
-    <BrowserRouter basename="/knowledgecheck">
+    <BrowserRouter>
       <div
         style={{
           minHeight: "100vh",
