@@ -353,8 +353,7 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
     }
     setOptions(updated);
   };
-
-  const handleSaveQuestion = async (e) => {
+const handleSaveQuestion = async (e) => {
     e.preventDefault();
     const targetPoints = Number(formData.points);
     if (formData.question_type === 'MSQ') {
@@ -365,7 +364,10 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       }
     }
     try {
-      await axios.post(`${API_BASE_URL}/questions`, {
+      const base = (API_BASE_URL || 'http://127.0.0.1:5000').replace(/\/+$/, '');
+      const apiBase = base.endsWith('/api') ? base : `${base}/api`;
+
+      await axios.post(`${apiBase}/questions`, {
         topic_name: formData.category_id,
         question_text: formData.question_text,
         question_type: formData.question_type,
@@ -375,14 +377,25 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
         options: formData.question_type !== 'FITB' ? options : [],
         fitb_answer: formData.question_type === 'FITB' ? formData.fitb_answer : ''
       });
+
       triggerPopup("added successfully to the database");
       setFormData({ category_id: '', question_text: '', question_type: 'MCQ', difficulty_level: 'Easy', explanation: '', points: 1, fitb_answer: '' });
       setOptions([{ option_text: '', is_correct: false, option_score: 0 }, { option_text: '', is_correct: false, option_score: 0 }]);
       setIsAddQuestionModalOpen(false);
       fetchQuestions();
     } catch (err) {
-      triggerPopup(err.response?.data?.error || "Direct write verification aborted.", "error");
-    }
+  console.error('Save question failed:', {
+    status: err.response?.status,
+    data: err.response?.data,
+    message: err.message,
+  });
+  const backendMsg =
+    err.response?.data?.error ||
+    err.response?.data?.message ||
+    err.message;
+  triggerPopup(`Direct write verification aborted: ${backendMsg}`, "error");
+}
+
   };
 
   const handleBlueprintCountChange = (topicId, levelField, numericValue) => {
@@ -506,11 +519,24 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
       );
     });
 
-  const topicBreakdown = topics.map(t => ({
-    id: t.topic_id,
+  const topicBreakdown = topics.map((t) => {
+  const targetName = String(t.topic_name ?? '').trim().toLowerCase();
+  const targetId = String(t.topic_id ?? '').trim().toLowerCase();
+
+  const count = Array.isArray(questions)
+    ? questions.filter((q) => {
+        const qTopic = String(q.topic_name ?? q.category_id ?? '').trim().toLowerCase();
+        return qTopic !== '' && (qTopic === targetName || (targetId !== '' && qTopic === targetId));
+      }).length
+    : 0;
+
+  return {
+    id: t.topic_id ?? t.topic_name,
     name: t.topic_name,
-    count: Array.isArray(questions) ? questions.filter(q => String(q.category_id) === String(t.topic_name)).length : 0
-  }));
+    count,
+  };
+});
+
 
   const badgeColor = (level) =>
     level === 'Easy' ? { bg: 'rgba(46, 204, 113, 0.15)', text: '#27ae60' } :

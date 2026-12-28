@@ -108,6 +108,118 @@ def list_questions():
         return jsonify(questions), 200
     except Exception as exc:
         return jsonify({"error": f"Failed to fetch questions: {exc}"}), 500
+    
+@questions_bp.route("/questions", methods=["POST"], strict_slashes=False)
+def create_question():
+    data = request.get_json(silent=True) or {}
+
+    question_text = str(data.get("question_text") or "").strip()
+    topic_name = str(data.get("topic_name") or "").strip()
+    explanation = str(data.get("explanation") or "").strip() or None
+    raw_points = data.get("points", 1)
+
+    if not question_text:
+        return jsonify({"error": "question_text is required."}), 400
+    if not topic_name:
+        return jsonify({"error": "topic_name is required."}), 400
+
+    try:
+        question_type = normalize_question_type(data.get("question_type"))
+        difficulty_level = normalize_difficulty(
+            data.get("difficulty_level") or data.get("difficulty")
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    try:
+        points = float(
+            1 if raw_points is None or str(raw_points).strip() == "" else raw_points
+        )
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid points value."}), 400
+
+    try:
+        topic_exists = db.session.execute(
+            text("SELECT 1 FROM topics WHERE topic_name = :topic_name LIMIT 1"),
+            {"topic_name": topic_name},
+        ).first()
+        if not topic_exists:
+            db.session.execute(
+                text("INSERT INTO topics (topic_name) VALUES (:topic_name)"),
+                {"topic_name": topic_name},
+            )
+            db.session.flush()
+
+        result = db.session.execute(
+            text(
+                """
+                INSERT INTO questions
+                    (topic_name, question_text, question_type, difficulty_level, points, explanation)
+                VALUES
+                    (:topic_name, :question_text, :question_type, :difficulty_level, :points, :explanation)
+                """
+            ),
+            {
+                "topic_name": topic_name,
+                "question_text": question_text,
+                "question_type": question_type,
+                "difficulty_level": difficulty_level,
+                "points": points,
+                "explanation": explanation,
+            },
+        )
+        question_id = result.lastrowid
+
+        if question_type == "FITB":
+            fitb_answer = str(data.get("fitb_answer") or "").strip()
+            if fitb_answer:
+                db.session.execute(
+                    text(
+                        """
+                        INSERT INTO question_options
+                            (question_id, option_text, is_correct, option_score)
+                        VALUES
+                            (:question_id, :option_text, 1, :option_score)
+                        """
+                    ),
+                    {
+                        "question_id": question_id,
+                        "option_text": fitb_answer,
+                        "option_score": points,
+                    },
+                )
+        elif isinstance(data.get("options"), list):
+            for opt in data["options"]:
+                opt_text = str((opt or {}).get("option_text") or "").strip()
+                if not opt_text:
+                    continue
+                is_correct = parse_bool((opt or {}).get("is_correct"))
+                opt_score = (opt or {}).get("option_score")
+                if opt_score is None or str(opt_score).strip() == "":
+                    opt_score = points if is_correct else 0
+                db.session.execute(
+                    text(
+                        """
+                        INSERT INTO question_options
+                            (question_id, option_text, is_correct, option_score)
+                        VALUES
+                            (:question_id, :option_text, :is_correct, :option_score)
+                        """
+                    ),
+                    {
+                        "question_id": question_id,
+                        "option_text": opt_text,
+                        "is_correct": int(is_correct),
+                        "option_score": float(opt_score),
+                    },
+                )
+
+        db.session.commit()
+        return jsonify({"success": True, "question_id": question_id, "id": question_id}), 201
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"error": f"Failed to create question: {exc}"}), 500
+
 
 
 @questions_bp.route("/questions/<int:question_id>", methods=["DELETE"])
