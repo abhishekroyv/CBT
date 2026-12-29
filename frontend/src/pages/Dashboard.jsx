@@ -340,19 +340,16 @@ export default function Dashboard({ API_BASE_URL, currentUser, onLogout }) {
   };
 
   const handleOptionChange = (index, field, value) => {
-    const updated = [...options];
-    if (field === 'option_score') {
-      updated[index][field] = value === '' ? '' : parseFloat(value) || 0;
-    } else {
-      updated[index][field] = value;
-    }
-    if (formData.question_type === 'MCQ' && field === 'is_correct' && value === true) {
-      updated.forEach((opt, idx) => {
-        if (idx !== index) opt.is_correct = false;
-      });
-    }
-    setOptions(updated);
-  };
+  setOptions((prev) =>
+    prev.map((opt, idx) => {
+      if (field === 'is_correct' && formData.question_type === 'MCQ') {
+        return { ...opt, is_correct: idx === index };
+      }
+      return idx === index ? { ...opt, [field]: value } : opt;
+    })
+  );
+};
+
 const handleSaveQuestion = async (e) => {
     e.preventDefault();
     const targetPoints = Number(formData.points);
@@ -855,7 +852,7 @@ const handleSaveQuestion = async (e) => {
             <button
               type="button"
               onClick={() => setIsAddQuestionModalOpen(false)}
-              style={{ position: 'absolute', top: '20px', right: '20px', background: 'transparent', border: 'none', color: '#64748b', fontSize: '20px', fontWeight: 'bold', cursor: 'pointer', padding: '4px', lineHeight: '1' }}
+              style={{ position: 'absolute', top: '20px', right: '20px', background: 'transparent', border: 'none', color: '#2e3c50', fontSize: '20px', fontWeight: 'bold', cursor: 'pointer', padding: '4px', lineHeight: '1' }}
             >
               ✕
             </button>
@@ -877,11 +874,34 @@ const handleSaveQuestion = async (e) => {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div>
                   <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700' }}>QUESTION TYPE</label>
-                  <select value={formData.question_type} onChange={(e) => setFormData({ ...formData, question_type: e.target.value })} style={{ width: '100%', padding: '10px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', outline: 'none', fontSize: '13px' }}>
-                    <option value="MCQ">Multiple Choice Question (MCQ)</option>
-                    <option value="MSQ">Multiple Select Question (MSQ)</option>
-                    <option value="FITB">Fill In The Blanks (FITB)</option>
-                  </select>
+                  <select
+  value={formData.question_type}
+  onChange={(e) => {
+    const nextType = e.target.value;
+    setFormData({ ...formData, question_type: nextType });
+    setOptions((prev) =>
+      prev.map((opt) => ({
+        ...opt,
+        is_correct: nextType === 'MCQ' ? false : Boolean(opt.is_correct),
+      }))
+    );
+  }}
+  style={{
+    width: '100%',
+    padding: '10px',
+    backgroundColor: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    color: '#0f172a',
+    borderRadius: '6px',
+    outline: 'none',
+    fontSize: '13px',
+  }}
+>
+  <option value="MCQ">Multiple Choice Question (MCQ)</option>
+  <option value="MSQ">Multiple Select Question (MSQ)</option>
+  <option value="FITB">Fill In The Blanks (FITB)</option>
+</select>
+
                 </div>
                 <div>
                   <label style={{ display: 'block', color: '#475569', fontSize: '11px', marginBottom: '4px', fontWeight: '700' }}>TOTAL POINTS</label>
