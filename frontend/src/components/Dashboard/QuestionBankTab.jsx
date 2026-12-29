@@ -423,7 +423,7 @@ export default function QuestionBankTab({
                         )}
                         
                         <button onClick={() => handleDeleteQuestion(q.question_id)} style={{ alignSelf: 'flex-start', padding: '4px 12px', background: '#ef4444', border: 'none', color: '#fff', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', marginTop: '4px' }}>Delete Question</button>
-                        <button type="button" onClick={() => openEditQuestion(q)}  style={{ alignSelf: 'flex-start', padding: '4px 12px', background: '#1605ff', border: 'none', color: '#fff', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', marginTop: '4px' }} >
+                        <button type="button" onClick={() => openEditQuestion(q)}  style={{ alignSelf: 'flex-start', padding: '4px 12px', background: '#3373d2', border: 'none', color: '#fff', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', marginTop: '4px' }} >
   Edit
 </button>
 

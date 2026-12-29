@@ -16,8 +16,8 @@ REQUIRED_COLUMNS = {
     "option_text",
     "is_correct",
 }
-q_type = normalize_question_type(get_cell(row, col_idx["question_type"]))
 
+q_type = normalize_question_type(get_cell(row, col_idx["question_type"]))
 
 def parse_bool(value):
     if isinstance(value, bool):
@@ -26,10 +26,8 @@ def parse_bool(value):
         return value == 1
     return str(value or "").strip().lower() in {"true", "1", "yes", "y"}
 
-
 def get_cell(row, idx):
     return row[idx] if idx < len(row) else None
-
 
 @questions_bp.route("/api/questions/upload-excel", methods=["POST"])
 def upload_questions_excel():
